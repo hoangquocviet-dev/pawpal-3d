@@ -12,7 +12,7 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
 
 ## Tính năng
 
-- 8 mẫu pet 3D xoay 12 hướng: Mèo Đen, Mèo Xiêm, Mèo Cam Mướp, Mèo Tam Thể, Mèo Xám Anh, Cún Shiba Inu, Gấu Trúc Panda và Capybara đội quả quýt.
+- 8 mẫu pet 3D xoay 16 hướng ở 60 FPS: Mèo Đen, Mèo Xiêm, Mèo Cam Mướp, Mèo Tam Thể, Mèo Xám Anh, Cún Shiba Inu, Gấu Trúc Panda và Capybara đội quả quýt.
 - Phản ứng theo thao tác chuột:
   - Di chuột: chạy 360 độ đuổi theo con trỏ (có vùng đệm chống cà giật khi nhích nhẹ).
   - Click gần: vung chân đánh vào chấm chuột (click liên tục sẽ đánh trọn từng phát).
