@@ -439,22 +439,29 @@ def compute_albedo_3d(skin_name, p, pose):
         return alb, (124.0, 78.0, 42.0), (42.0, 26.0, 16.0)
 
     elif skin_name == "panda":
-        # Chubby Giant Panda: snowy white body + velvety black round ears, eye patches, shoulders/legs & black nose!
-        snow = np.array([248.0, 248.0, 250.0], dtype=np.float32)
-        blk = np.array([26.0, 26.0, 32.0], dtype=np.float32)
+        # Chubby Giant Panda: snowy white round belly + SOLID velvety black round ears, cute oval eye patches, black arms/shoulders/legs & black nose!
+        snow = np.array([250.0, 250.0, 252.0], dtype=np.float32)
+        blk = np.array([24.0, 24.0, 30.0], dtype=np.float32)
         alb = np.broadcast_to(snow, shape).copy()
-        ear_blk = 1.0 - smoothstep(0.11, 0.15, np.minimum(
+        # Solid jet-black round ears (radius covers full 0.135 ear sphere!)
+        ear_blk = 1.0 - smoothstep(0.155, 0.195, np.minimum(
             np.sqrt((hx - 0.26) ** 2 + (hy - 0.27) ** 2 + (hz + 0.02) ** 2),
             np.sqrt((hx + 0.26) ** 2 + (hy - 0.27) ** 2 + (hz + 0.02) ** 2),
         ))
-        eye_patch = 1.0 - smoothstep(0.11, 0.16, np.minimum(
-            np.sqrt(((hx - 0.14) / 1.1) ** 2 + ((hy + 0.01) / 1.25) ** 2 + (hz - 0.24) ** 2),
-            np.sqrt(((hx + 0.14) / 1.1) ** 2 + ((hy + 0.01) / 1.25) ** 2 + (hz - 0.24) ** 2),
+        # Cute angled oval panda eye patches
+        eye_patch = 1.0 - smoothstep(0.125, 0.165, np.minimum(
+            np.sqrt(((hx - 0.145) / 1.05) ** 2 + ((hy + 0.01) / 1.25) ** 2 + (hz - 0.23) ** 2),
+            np.sqrt(((hx + 0.145) / 1.05) ** 2 + ((hy + 0.01) / 1.25) ** 2 + (hz - 0.23) ** 2),
         ))
-        legs_blk = (1.0 - smoothstep(0.22, 0.32, py)) * smoothstep(0.06, 0.14, np.abs(px))
-        shoulder_band = smoothstep(0.32, 0.42, py) * (1.0 - smoothstep(0.56, 0.64, py)) * smoothstep(-0.08, 0.04, pz)
-        alb = mix3(alb, blk, np.clip(np.maximum.reduce([ear_blk, eye_patch, legs_blk, shoulder_band * 0.85, nose_mask]), 0.0, 1.0))
-        return alb, (108.0, 74.0, 44.0), (26.0, 22.0, 24.0)
+        # Keep front belly snowy white; color outer arms/legs & upper shoulder saddle black!
+        belly_white = (1.0 - smoothstep(0.10, 0.18, np.abs(px))) * smoothstep(0.14, 0.24, py) * (1.0 - smoothstep(0.46, 0.56, py)) * smoothstep(0.02, 0.14, pz)
+        legs_and_arms = smoothstep(0.11, 0.18, np.abs(px)) * (1.0 - smoothstep(0.50, 0.60, py))
+        lower_feet = 1.0 - smoothstep(0.12, 0.19, py)
+        upper_saddle = smoothstep(0.44, 0.54, py) * (1.0 - smoothstep(0.58, 0.66, py)) * (1.0 - smoothstep(0.10, 0.20, hy + 0.25))
+        body_blk = np.clip(np.maximum.reduce([legs_and_arms, lower_feet, upper_saddle]) * (1.0 - belly_white), 0.0, 1.0)
+        panda_nose = 1.0 - smoothstep(0.042, 0.064, np.sqrt(hx * hx + (hy + 0.06) ** 2 + (hz - 0.35) ** 2))
+        alb = mix3(alb, blk, np.clip(np.maximum.reduce([ear_blk, eye_patch, body_blk, panda_nose]), 0.0, 1.0))
+        return alb, (108.0, 74.0, 44.0), (24.0, 20.0, 24.0)
 
     else:  # "capybara" -> Warm cocoa-brown Capybara with bright orange tangerine on its head!
         cocoa = np.array([152.0, 108.0, 76.0], dtype=np.float32)
