@@ -479,9 +479,10 @@ def compute_albedo_3d(skin_name, p, pose):
         return alb, (48.0, 34.0, 26.0), (24.0, 18.0, 16.0)
 
 
-def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
+def render_frame(skin_name, state, t, yaw_deg, res=144, out_size=128):
     pose = make_pose(state, t, pet=skin_name)
 
+    # True 3D Perspective Camera at 24 deg elevation for authentic depth & foreshortening!
     elev = math.radians(24.0)
     cam_az = math.radians(90.0 - yaw_deg)
     cam_dir = np.array([
@@ -490,7 +491,8 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
         math.cos(cam_az) * math.cos(elev),
     ], dtype=np.float32)
     target = np.array([0.0, 0.44, 0.02], dtype=np.float32)
-    ro_center = target + cam_dir * 4.2
+    cam_dist = 3.55
+    ro_center = target + cam_dir * cam_dist
 
     forward = -cam_dir
     right = np.cross(forward, np.array([0.0, 1.0, 0.0], dtype=np.float32))
@@ -499,21 +501,24 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
 
     coords = np.linspace(-1.0, 1.0, res, dtype=np.float32)
     gx, gy = np.meshgrid(coords, -coords)
-    ro = ro_center[None, None, :] + (gx[..., None] * right + gy[..., None] * up) * 1.18
-    rd = np.broadcast_to(forward, ro.shape).copy()
+    # Perspective rays diverging from camera origin (focal = 2.85 -> rich 3D depth without fish-eye distortion!)
+    focal = 2.85
+    rd = forward[None, None, :] * focal + gx[..., None] * right + gy[..., None] * up
+    rd /= (np.linalg.norm(rd, axis=-1, keepdims=True) + 1e-8)
+    ro = np.broadcast_to(ro_center, rd.shape).copy()
 
-    t_ray = np.full((res, res), 2.1, dtype=np.float32)
+    t_ray = np.full((res, res), 1.5, dtype=np.float32)
     hit = np.zeros((res, res), dtype=bool)
     escaped = np.zeros((res, res), dtype=bool)
-    for _ in range(24):
+    for _ in range(26):
         active = (~hit) & (~escaped)
         if not np.any(active):
             break
         p_act = ro[active] + rd[active] * t_ray[active, None]
         d_tot, _, _ = eval_scene(p_act, pose, pet=skin_name)
-        new_hit = d_tot < 0.005
-        new_t = t_ray[active] + np.maximum(d_tot, 0.005)
-        new_esc = (~new_hit) & (new_t > 6.2)
+        new_hit = d_tot < 0.004
+        new_t = t_ray[active] + np.maximum(d_tot, 0.004)
+        new_esc = (~new_hit) & (new_t > 5.8)
         hit_idx = np.flatnonzero(active)
         hit.ravel()[hit_idx[new_hit]] = True
         escaped.ravel()[hit_idx[new_esc]] = True
@@ -525,6 +530,7 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
 
     eps = 0.004
     n = np.zeros_like(p_hit)
+    ao = np.ones((res, res), dtype=np.float32)
     if np.any(hit):
         ph = p_hit[hit]
         dx = eval_scene(ph + np.array([eps, 0, 0], dtype=np.float32), pose, pet=skin_name)[0] - eval_scene(ph - np.array([eps, 0, 0], dtype=np.float32), pose, pet=skin_name)[0]
@@ -534,31 +540,41 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
         nv /= (np.linalg.norm(nv, axis=-1, keepdims=True) + 1e-8)
         n[hit] = nv
 
-    l_key = (-forward * 0.55 + up * 0.72 - right * 0.42)
+        # 3-tap 3D Ambient Occlusion (lush soft shadows under chin, ears, belly & legs!)
+        occ = np.zeros(ph.shape[0], dtype=np.float32)
+        for step_d, weight in ((0.045, 0.45), (0.11, 0.35), (0.22, 0.20)):
+            d_ao = eval_scene(ph + nv * step_d, pose, pet=skin_name)[0]
+            occ += np.clip((step_d - d_ao) / step_d, 0.0, 1.0) * weight
+        ao[hit] = np.clip(1.0 - occ * 0.72, 0.32, 1.0)
+
+    l_key = (-forward * 0.50 + up * 0.74 - right * 0.44)
     l_key /= np.linalg.norm(l_key)
-    l_fill = (-forward * 0.3 + up * 0.35 + right * 0.85)
+    l_fill = (-forward * 0.28 + up * 0.30 + right * 0.90)
     l_fill /= np.linalg.norm(l_fill)
-    view_dir = -forward
+    view_dir = -rd
 
     ndotl = np.clip(np.sum(n * l_key, axis=-1), 0.0, 1.0)
     ndotf = np.clip(np.sum(n * l_fill, axis=-1), 0.0, 1.0)
-    fresnel = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 2.6)
+    # Soft warm bounce light from floor below (adds real 3D studio depth!)
+    bounce_l = np.clip(-n[..., 1], 0.0, 1.0) * 0.14
+    fresnel = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 2.5)
     half_v = l_key + view_dir
-    half_v /= np.linalg.norm(half_v)
-    spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 26.0)
+    half_v /= (np.linalg.norm(half_v, axis=-1, keepdims=True) + 1e-8)
+    spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 28.0)
 
     alb, iris_rgb, iris_rim_rgb = compute_albedo_3d(skin_name, p_hit, pose)
 
     if skin_name == "black":
+        # Plush 3D jet-black velvet with AO crevice depth + warm bounce + soft Fresnel rim!
         fur_rgb = np.stack([
-            8.0 + ndotl * 24.0 + ndotf * 9.0 + fresnel * 34.0 + spec * 12.0,
-            8.0 + ndotl * 25.0 + ndotf * 10.0 + fresnel * 36.0 + spec * 12.0,
-            11.0 + ndotl * 31.0 + ndotf * 14.0 + fresnel * 44.0 + spec * 16.0,
+            (7.0 + ndotl * 27.0 + ndotf * 10.0 + bounce_l * 24.0) * ao + fresnel * 36.0 + spec * 15.0,
+            (7.0 + ndotl * 28.0 + ndotf * 11.0 + bounce_l * 22.0) * ao + fresnel * 38.0 + spec * 15.0,
+            (10.0 + ndotl * 34.0 + ndotf * 15.0 + bounce_l * 20.0) * ao + fresnel * 46.0 + spec * 19.0,
         ], axis=-1)
     else:
-        shade = 0.54 + ndotl * 0.42 + ndotf * 0.14
-        rim_term = (-fresnel * 0.18) if skin_name in ("white", "siamese", "panda") else (fresnel * 0.10)
-        fur_rgb = alb * (shade + rim_term)[..., None] + (spec * 14.0)[..., None]
+        shade = (0.48 + ndotl * 0.46 + ndotf * 0.15 + bounce_l) * ao
+        rim_term = (-fresnel * 0.16) if skin_name in ("white", "siamese", "panda") else (fresnel * 0.12)
+        fur_rgb = alb * (shade + rim_term)[..., None] + (spec * 16.0)[..., None]
 
     hp = pose["head_pos"]
     e_l = hp + np.array([0.132, 0.01, 0.228], dtype=np.float32)
@@ -619,34 +635,45 @@ def _job(args):
 def build_skin_atlas(skin_name, out_path, ex):
     t0 = time.time()
     FRAME_SZ = 128
-    RENDER_RES = 160
-    yaws12 = [i * 30 for i in range(12)]
-    yaws6 = [i * 60 for i in range(6)]
-    atlas = Image.new("RGBA", (8 * FRAME_SZ, 78 * FRAME_SZ), (0, 0, 0, 0))
+    RENDER_RES = 148
+    # 16 ultra-smooth 360-deg directions (every 22.5 deg!) for main states, 8 dirs (every 45 deg) for secondary!
+    yaws16 = [i * 22.5 for i in range(16)]
+    yaws8  = [i * 45.0 for i in range(8)]
+    # Total 104 rows:
+    #   0..15: walk (16x8)
+    #  16..31: pounce (16x6)
+    #  32..47: sit (16x6)
+    #  48..55: loaf (8x4)
+    #  56..71: swat (16x6)
+    #  72..79: stretch (8x6)
+    #  80..87: groom (8x6)
+    #  88..95: roll (8x6)
+    #  96..103: dizzy (8x6)
+    atlas = Image.new("RGBA", (8 * FRAME_SZ, 104 * FRAME_SZ), (0, 0, 0, 0))
     jobs = []
-    for r, yaw in enumerate(yaws12):
+    for r, yaw in enumerate(yaws16):
         for c in range(8): jobs.append((skin_name, "walk", c / 8.0, yaw, RENDER_RES, FRAME_SZ, r, c))
-    for r, yaw in enumerate(yaws12):
-        for c in range(6): jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 12 + r, c))
-    for r, yaw in enumerate(yaws12):
-        for c in range(6): jobs.append((skin_name, "sit", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 24 + r, c))
-    for r, yaw in enumerate(yaws6):
-        for c in range(4): jobs.append((skin_name, "loaf", c / 4.0, yaw, RENDER_RES, FRAME_SZ, 36 + r, c))
-    for r, yaw in enumerate(yaws12):
-        for c in range(6): jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 42 + r, c))
-    for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 54 + r, c))
-    for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "groom", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 60 + r, c))
-    for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "roll", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 66 + r, c))
-    for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "dizzy", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 72 + r, c))
+    for r, yaw in enumerate(yaws16):
+        for c in range(6): jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 16 + r, c))
+    for r, yaw in enumerate(yaws16):
+        for c in range(6): jobs.append((skin_name, "sit", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 32 + r, c))
+    for r, yaw in enumerate(yaws8):
+        for c in range(4): jobs.append((skin_name, "loaf", c / 4.0, yaw, RENDER_RES, FRAME_SZ, 48 + r, c))
+    for r, yaw in enumerate(yaws16):
+        for c in range(6): jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 56 + r, c))
+    for r, yaw in enumerate(yaws8):
+        for c in range(6): jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 72 + r, c))
+    for r, yaw in enumerate(yaws8):
+        for c in range(6): jobs.append((skin_name, "groom", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 80 + r, c))
+    for r, yaw in enumerate(yaws8):
+        for c in range(6): jobs.append((skin_name, "roll", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 88 + r, c))
+    for r, yaw in enumerate(yaws8):
+        for c in range(6): jobs.append((skin_name, "dizzy", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 96 + r, c))
 
     for r, c, f in ex.map(_job, jobs, chunksize=8):
         atlas.paste(f, (c * FRAME_SZ, r * FRAME_SZ))
     atlas.save(out_path, optimize=True)
-    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames @ 128px) in {time.time() - t0:.1f}s", flush=True)
+    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames @ 128px, 16-dir Perspective+AO) in {time.time() - t0:.1f}s", flush=True)
 
 
 def render_preview():

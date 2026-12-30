@@ -168,7 +168,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         setupMenuBar()
         setupGlobalMonitors()
 
-        timer = Timer.scheduledTimer(withTimeInterval: 0.025, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.016, repeats: true) { [weak self] _ in
             self?.onTick()
         }
     }
@@ -291,15 +291,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return ((b - a + 540).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) - 180
     }
 
-    func lerpAngle(_ cur: CGFloat, _ tgt: CGFloat, _ t: CGFloat) -> CGFloat {
-        return ((cur + angleDiff(cur, tgt) * t).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+    func smoothTurn(_ cur: CGFloat, _ tgt: CGFloat, _ factor: CGFloat, _ maxDeg: CGFloat) -> CGFloat {
+        let diff = angleDiff(cur, tgt)
+        let step = max(-maxDeg, min(maxDeg, diff * factor))
+        return ((cur + step).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
     }
 
     func facePoint(_ dx: CGFloat, _ dyDown: CGFloat, instant: Bool) {
         if abs(dx) < 0.01 && abs(dyDown) < 0.01 { return }
         var tYaw = atan2(dyDown, -dx) * 180.0 / .pi
         if tYaw < 0 { tYaw += 360 }
-        catYaw = instant ? tYaw : lerpAngle(catYaw, tYaw, 0.30)
+        catYaw = instant ? smoothTurn(catYaw, tYaw, 0.28, 7.5) : smoothTurn(catYaw, tYaw, 0.11, 3.6)
     }
 
     func spawnHearts(_ count: Int) {
@@ -314,7 +316,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func onTick() {
-        let dt: CGFloat = 0.025
+        let dt: CGFloat = 0.016
         if pounceCooldown > 0 { pounceCooldown = max(0, pounceCooldown - dt) }
         if petCooldown > 0 { petCooldown = max(0, petCooldown - dt) }
         petView.fxClock += dt
@@ -461,7 +463,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 if dist > 10 {
                     var tYaw = atan2(dyDown, -dx) * 180.0 / .pi
                     if tYaw < 0 { tYaw += 360 }
-                    if abs(angleDiff(catYaw, tYaw)) > 12 { catYaw = lerpAngle(catYaw, tYaw, 0.18) }
+                    if abs(angleDiff(catYaw, tYaw)) > 12 { catYaw = smoothTurn(catYaw, tYaw, 0.08, 2.4) }
                 }
                 if cursorMoved > 3 { idleSec = 0; if state == .loaf { state = .sit } }
                 else { idleSec += dt; idleActionTimer -= dt }
@@ -490,19 +492,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func renderFrame() {
-        let dir12 = (Int(round(catYaw / 30.0)) % 12 + 12) % 12
-        let dir6  = (Int(round(catYaw / 60.0)) % 6 + 6) % 6
+        let dir16 = (Int(round(catYaw / 22.5)) % 16 + 16) % 16
+        let dir8  = (Int(round(catYaw / 45.0)) % 8 + 8) % 8
         var row = 0, col = 0
         switch state {
-        case .walk, .roam, .goSleepCorner: row = dir12; col = Int(animFrame) % 8
-        case .pounce: row = 12 + dir12; col = min(5, max(0, Int(pounceProgress * 6)))
-        case .sit: row = 24 + dir12; col = Int(animFrame) % 6
-        case .loaf, .cornerSleep: row = 36 + dir6; col = Int(animFrame) % 4
-        case .swat: row = 42 + dir12; col = min(5, max(0, Int(swatProgress * 6)))
-        case .stretch: row = 54 + dir6; col = min(5, max(0, Int(actionProgress * 6)))
-        case .groom: row = 60 + dir6; col = Int(actionProgress * 12) % 6
-        case .scrollRoll: row = 66 + dir6; col = Int(animFrame) % 6
-        case .dizzy: row = 72 + dir6; col = Int(animFrame) % 6
+        case .walk, .roam, .goSleepCorner: row = dir16; col = Int(animFrame) % 8
+        case .pounce: row = 16 + dir16; col = min(5, max(0, Int(pounceProgress * 6)))
+        case .sit: row = 32 + dir16; col = Int(animFrame) % 6
+        case .loaf, .cornerSleep: row = 48 + dir8; col = Int(animFrame) % 4
+        case .swat: row = 56 + dir16; col = min(5, max(0, Int(swatProgress * 6)))
+        case .stretch: row = 72 + dir8; col = min(5, max(0, Int(actionProgress * 6)))
+        case .groom: row = 80 + dir8; col = Int(actionProgress * 12) % 6
+        case .scrollRoll: row = 88 + dir8; col = Int(animFrame) % 6
+        case .dizzy: row = 96 + dir8; col = Int(animFrame) % 6
         }
 
         petView.row = row

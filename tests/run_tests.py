@@ -16,23 +16,23 @@ SRC_DIR = os.path.join(REPO_ROOT, "src")
 
 EXPECTED_CELL = 128
 EXPECTED_COLS = 8
-EXPECTED_ROWS = 78
+EXPECTED_ROWS = 104
 EXPECTED_W = EXPECTED_CELL * EXPECTED_COLS  # 1024
-EXPECTED_H = EXPECTED_CELL * EXPECTED_ROWS  # 9984
+EXPECTED_H = EXPECTED_CELL * EXPECTED_ROWS  # 13312
 
 REQUIRED_PETS = ["black", "siamese", "orange", "white", "gray", "shiba", "panda", "capybara"]
 
-# Row index of one representative frame per animation state
+# Row index of one representative frame per animation state (16-dir main / 8-dir secondary)
 STATE_SAMPLE_ROWS = {
     "walk": 0,
-    "pounce": 12,
-    "sit": 24,
-    "loaf": 36,
-    "swat": 42,
-    "stretch": 54,
-    "groom": 60,
-    "roll": 66,
-    "dizzy": 72,
+    "pounce": 16,
+    "sit": 32,
+    "loaf": 48,
+    "swat": 56,
+    "stretch": 72,
+    "groom": 80,
+    "roll": 88,
+    "dizzy": 96,
 }
 
 

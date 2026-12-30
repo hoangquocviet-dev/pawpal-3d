@@ -180,7 +180,7 @@ public class Cat3DCompanionPro : Form {
         }
 
         timer = new Timer();
-        timer.Interval = 25; // 40 FPS
+        timer.Interval = 16; // 60 FPS silky-smooth!
         timer.Tick += OnTick;
         timer.Start();
     }
@@ -415,16 +415,20 @@ public class Cat3DCompanionPro : Form {
     }
 
     private float AngleDiff(float a, float b) { return ((b - a + 540.0f) % 360.0f) - 180.0f; }
-    private float LerpAngle(float current, float target, float t) {
-        float next = current + AngleDiff(current, target) * t;
-        return (next % 360.0f + 360.0f) % 360.0f;
+    private float SmoothTurn(float current, float target, float factor, float maxDegPerTick) {
+        float diff = AngleDiff(current, target);
+        float step = diff * factor;
+        if (step > maxDegPerTick) step = maxDegPerTick;
+        else if (step < -maxDegPerTick) step = -maxDegPerTick;
+        return ((current + step) % 360.0f + 360.0f) % 360.0f;
     }
 
-    private void FacePoint(float dx, float dy, bool instant) {
+    private void FacePoint(float dx, float dy, bool fast) {
         if (Math.Abs(dx) < 0.01f && Math.Abs(dy) < 0.01f) return;
         float tYaw = (float)(Math.Atan2(dy, -dx) * 180.0 / Math.PI);
         if (tYaw < 0) tYaw += 360.0f;
-        catYaw = instant ? tYaw : LerpAngle(catYaw, tYaw, 0.30f);
+        // Graceful 3D rotational inertia: ~215 deg/sec normal, ~360 deg/sec on click swat!
+        catYaw = fast ? SmoothTurn(catYaw, tYaw, 0.28f, 7.5f) : SmoothTurn(catYaw, tYaw, 0.11f, 3.6f);
     }
 
     private void SpawnHearts(int count) {
@@ -451,7 +455,7 @@ public class Cat3DCompanionPro : Form {
     }
 
     private void OnTick(object sender, EventArgs e) {
-        float dt = 0.025f;
+        float dt = 0.016f;
         if (pounceCooldown > 0) pounceCooldown = Math.Max(0, pounceCooldown - dt);
         if (petCooldown > 0) petCooldown = Math.Max(0, petCooldown - dt);
         fxClock += dt;
@@ -623,7 +627,7 @@ public class Cat3DCompanionPro : Form {
                 if (dist > 10.0f) {
                     float tYaw = (float)(Math.Atan2(dy, -dx) * 180.0 / Math.PI);
                     if (tYaw < 0) tYaw += 360.0f;
-                    if (Math.Abs(AngleDiff(catYaw, tYaw)) > 12.0f) catYaw = LerpAngle(catYaw, tYaw, 0.18f);
+                    if (Math.Abs(AngleDiff(catYaw, tYaw)) > 12.0f) catYaw = SmoothTurn(catYaw, tYaw, 0.08f, 2.4f);
                 }
                 if (cursorMoved > 3.0f) { idleSec = 0.0f; if (state == CatState.Loaf) state = CatState.Sit; }
                 else { idleSec += dt; idleActionTimer -= dt; }
@@ -679,28 +683,28 @@ public class Cat3DCompanionPro : Form {
     }
 
     private void RenderFromAtlas() {
-        int dir12 = ((int)Math.Round(catYaw / 30.0f)) % 12; if (dir12 < 0) dir12 += 12;
-        int dir6  = ((int)Math.Round(catYaw / 60.0f)) % 6;  if (dir6 < 0) dir6 += 6;
+        int dir16 = ((int)Math.Round(catYaw / 22.5f)) % 16; if (dir16 < 0) dir16 += 16;
+        int dir8  = ((int)Math.Round(catYaw / 45.0f)) % 8;  if (dir8 < 0) dir8 += 8;
 
         int row = 0, col = 0;
         if (state == CatState.Walk || state == CatState.Roam || state == CatState.GoSleepCorner) {
-            row = dir12; col = ((int)animFrame) % 8;
+            row = dir16; col = ((int)animFrame) % 8;
         } else if (state == CatState.Pounce) {
-            row = 12 + dir12; col = Math.Min(5, Math.Max(0, (int)(pounceProgress * 6.0f)));
+            row = 16 + dir16; col = Math.Min(5, Math.Max(0, (int)(pounceProgress * 6.0f)));
         } else if (state == CatState.Sit) {
-            row = 24 + dir12; col = ((int)animFrame) % 6;
+            row = 32 + dir16; col = ((int)animFrame) % 6;
         } else if (state == CatState.Loaf || state == CatState.CornerSleep) {
-            row = 36 + dir6; col = ((int)animFrame) % 4;
+            row = 48 + dir8; col = ((int)animFrame) % 4;
         } else if (state == CatState.Swat) {
-            row = 42 + dir12; col = Math.Min(5, Math.Max(0, (int)(swatProgress * 6.0f)));
+            row = 56 + dir16; col = Math.Min(5, Math.Max(0, (int)(swatProgress * 6.0f)));
         } else if (state == CatState.Stretch) {
-            row = 54 + dir6; col = Math.Min(5, Math.Max(0, (int)(actionProgress * 6.0f)));
+            row = 72 + dir8; col = Math.Min(5, Math.Max(0, (int)(actionProgress * 6.0f)));
         } else if (state == CatState.Groom) {
-            row = 60 + dir6; col = ((int)(actionProgress * 12.0f)) % 6;
+            row = 80 + dir8; col = ((int)(actionProgress * 12.0f)) % 6;
         } else if (state == CatState.ScrollRoll) {
-            row = 66 + dir6; col = ((int)animFrame) % 6;
+            row = 88 + dir8; col = ((int)animFrame) % 6;
         } else { // Dizzy
-            row = 72 + dir6; col = ((int)animFrame) % 6;
+            row = 96 + dir8; col = ((int)animFrame) % 6;
         }
 
         int sz = displaySize;
