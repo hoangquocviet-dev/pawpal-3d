@@ -83,18 +83,29 @@ public class Cat3DCompanionPro : Form {
     }
 
     private class HeartParticle { public float x, y, vx, vy, life, maxLife, scale, phase; }
+    private enum VfxKind { Spark, Dust, Ripple, SwipeArc, Emote, SleepZ }
+    private class VfxParticle {
+        public VfxKind kind;
+        public float x, y, vx, vy, life, maxLife, size, sizeEnd, angle, phase;
+        public Color color, color2;
+        public string text;
+        public int style; // 0=star, 1=droplet, 2=puff
+    }
 
     private const int CELL = 128;
     private const int HEADROOM = 44;
+    private const int PAD = 28;
+    private const int PAD_B = 18;
     private const int HOTKEY_ID = 9001;
     private const int WH_MOUSE_LL = 14;
     private const int WM_MOUSEWHEEL = 0x020A;
     private const int WM_HOTKEY = 0x0312;
 
     private string assetDir, installDataDir;
-    private string skinPrefFile, sizePrefFile, toyPrefFile, startupVbsPath;
+    private string skinPrefFile, sizePrefFile, toyPrefFile, vfxPrefFile, startupVbsPath;
     private string currentSkin = "black";
     private string currentToy = "dot";
+    private bool vfxEnabled = true;
     private Bitmap atlas;
     private int displaySize = 108;
     private bool focusMode = false;
@@ -106,7 +117,7 @@ public class Cat3DCompanionPro : Form {
     private volatile int pendingScrollTicks = 0;
 
     private Dictionary<string, ToolStripMenuItem> skinItems = new Dictionary<string, ToolStripMenuItem>();
-    private ToolStripMenuItem miAutostart, miFocus;
+    private ToolStripMenuItem miAutostart, miFocus, miVfx;
     private ToolStripMenuItem miSz48, miSz64, miSz84, miSz108, miSz140;
     private ToolStripMenuItem miToyDot, miToyLaser, miToyFish, miToyYarn, miToyDefault;
 
@@ -130,7 +141,10 @@ public class Cat3DCompanionPro : Form {
     private float rollTimer = 0.0f;
     private float dizzyTimer = 0.0f;
     private float pounceDirX = 1.0f, pounceDirY = 0.0f;
-    private bool wasLeftDown = false;
+    private bool wasLeftDown = false, wasRightDown = false;
+    private float lastClickAge = 9.0f;
+    private int clickCombo = 0;
+    private float dustCooldown = 0.0f, sleepZCooldown = 0.0f;
 
     // Shake detector (rapid horizontal reversals!)
     private int lastShakeDir = 0;
@@ -140,6 +154,7 @@ public class Cat3DCompanionPro : Form {
     // Petting & FX
     private float petEnergy = 0.0f, petCooldown = 0.0f, fxClock = 0.0f;
     private List<HeartParticle> hearts = new List<HeartParticle>();
+    private List<VfxParticle> vfx = new List<VfxParticle>();
     private Random rng = new Random();
     private float idleActionTimer = 10.0f;
     private float roamTargetX = 0.0f, roamTargetY = 0.0f;
@@ -155,6 +170,7 @@ public class Cat3DCompanionPro : Form {
         this.skinPrefFile = Path.Combine(prefDir, "skin.txt");
         this.sizePrefFile = Path.Combine(prefDir, "size.txt");
         this.toyPrefFile  = Path.Combine(prefDir, "toy.txt");
+        this.vfxPrefFile  = Path.Combine(prefDir, "vfx.txt");
         this.startupVbsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "CuteCat3DCompanion.vbs");
 
         string[] validSkins = { "black","siamese","orange","white","gray","shiba","panda","capybara" };
@@ -172,6 +188,9 @@ public class Cat3DCompanionPro : Form {
             string t = File.ReadAllText(toyPrefFile).Trim().ToLower();
             if (t == "dot" || t == "laser" || t == "fish" || t == "yarn" || t == "default") currentToy = t;
         }
+        if (File.Exists(vfxPrefFile)) {
+            vfxEnabled = (File.ReadAllText(vfxPrefFile).Trim() != "0");
+        }
 
         LoadSkin(currentSkin);
         ApplyToyCursor(currentToy, false);
@@ -180,7 +199,7 @@ public class Cat3DCompanionPro : Form {
         this.ShowInTaskbar = false;
         this.TopMost = true;
         this.StartPosition = FormStartPosition.Manual;
-        this.Size = new Size(displaySize, displaySize + HEADROOM);
+        this.Size = new Size(displaySize + PAD * 2, displaySize + HEADROOM + PAD_B);
 
         Point p = Cursor.Position;
         lastCursorPos = p;
@@ -309,6 +328,14 @@ public class Cat3DCompanionPro : Form {
         miToyDefault.Checked = (currentToy == "default");
     }
 
+    private void ToggleVfx() {
+        vfxEnabled = !vfxEnabled;
+        if (miVfx != null) miVfx.Checked = vfxEnabled;
+        if (!vfxEnabled) vfx.Clear();
+        lastRow = -1;
+        try { File.WriteAllText(vfxPrefFile, vfxEnabled ? "1" : "0"); } catch {}
+    }
+
     private void ToggleAutostart() {
         try {
             if (File.Exists(startupVbsPath)) {
@@ -377,6 +404,10 @@ public class Cat3DCompanionPro : Form {
         sizeMenu.DropDownItems.AddRange(new ToolStripItem[] { miSz48, miSz64, miSz84, miSz108, miSz140 });
         menu.Items.Add(sizeMenu);
         UpdateSizeChecks();
+
+        miVfx = new ToolStripMenuItem("Hiệu ứng tương tác (VFX)", null, (s, e) => ToggleVfx());
+        miVfx.Checked = vfxEnabled;
+        menu.Items.Add(miVfx);
 
         miAutostart = new ToolStripMenuItem("Tự khởi động cùng Windows", null, (s, e) => ToggleAutostart());
         miAutostart.Checked = File.Exists(startupVbsPath);
@@ -465,6 +496,134 @@ public class Cat3DCompanionPro : Form {
         squashVel = impulse;
     }
 
+    private void AddVfx(VfxParticle p) {
+        if (!vfxEnabled) return;
+        if (vfx.Count >= 56) vfx.RemoveAt(0);
+        vfx.Add(p);
+    }
+
+    private void SpawnClickVfx(float dx, float dy, bool isCombo) {
+        if (!vfxEnabled) return;
+        float dist = Math.Max(1.0f, (float)Math.Sqrt(dx * dx + dy * dy));
+        float ux = dx / dist, uy = dy / dist;
+        float maxReach = displaySize * 0.42f + PAD * 0.55f;
+        float reach = Math.Min(maxReach, Math.Max(displaySize * 0.24f, dist * 0.72f));
+        float ix = ux * reach;
+        float iy = uy * reach;
+        float dirDeg = (float)(Math.Atan2(uy, ux) * 180.0 / Math.PI);
+
+        // Toy-themed color palette
+        Color cMain = Color.FromArgb(255, 224, 96);
+        Color cSub  = Color.FromArgb(255, 250, 220);
+        int sparkStyle = 0; // 4-point star
+        if (currentToy == "laser") {
+            cMain = Color.FromArgb(255, 72, 92);
+            cSub  = Color.FromArgb(255, 178, 190);
+        } else if (currentToy == "fish") {
+            cMain = Color.FromArgb(82, 206, 245);
+            cSub  = Color.FromArgb(215, 246, 255);
+            sparkStyle = 1; // water droplet
+        } else if (currentToy == "yarn") {
+            cMain = Color.FromArgb(255, 138, 186);
+            cSub  = Color.FromArgb(255, 232, 168);
+            sparkStyle = 2; // soft yarn puff
+        }
+
+        // 1. Expanding impact ripple ring
+        AddVfx(new VfxParticle {
+            kind = VfxKind.Ripple, x = ix, y = iy,
+            life = 0, maxLife = isCombo ? 0.42f : 0.32f,
+            size = 5.0f, sizeEnd = isCombo ? 30.0f : 22.0f,
+            color = cMain, color2 = cSub
+        });
+
+        // 2. Curved luminous paw-swipe arc
+        AddVfx(new VfxParticle {
+            kind = VfxKind.SwipeArc, x = ix * 0.78f, y = iy * 0.78f,
+            life = 0, maxLife = 0.24f,
+            size = displaySize * (isCombo ? 0.28f : 0.22f), angle = dirDeg,
+            color = cSub, color2 = cMain
+        });
+
+        // 3. Burst of themed sparkles / droplets / yarn puffs
+        int count = isCombo ? 9 : 5;
+        for (int i = 0; i < count; i++) {
+            double a = (i * (Math.PI * 2.0 / count)) + rng.NextDouble() * 0.55;
+            float spd = (isCombo ? 62.0f : 44.0f) + (float)rng.NextDouble() * 38.0f;
+            AddVfx(new VfxParticle {
+                kind = VfxKind.Spark, x = ix, y = iy,
+                vx = (float)Math.Cos(a) * spd, vy = (float)Math.Sin(a) * spd - 10.0f,
+                life = 0, maxLife = (isCombo ? 0.48f : 0.36f) + (float)rng.NextDouble() * 0.14f,
+                size = (isCombo ? 6.8f : 5.2f) + (float)rng.NextDouble() * 2.2f,
+                angle = (float)(rng.NextDouble() * 90.0),
+                color = (i % 2 == 0) ? cMain : cSub,
+                color2 = Color.White,
+                style = sparkStyle
+            });
+        }
+    }
+
+    private void SpawnDust(int count, float dirX, float dirY, bool landing) {
+        if (!vfxEnabled) return;
+        float footY = displaySize * 0.22f;
+        for (int i = 0; i < count; i++) {
+            float spread = (float)(rng.NextDouble() * 24.0 - 12.0);
+            float vx = landing ? (float)(rng.NextDouble() * 58.0 - 29.0) : (-dirX * (22.0f + (float)rng.NextDouble() * 20.0f) + spread);
+            float vy = landing ? (-10.0f - (float)rng.NextDouble() * 14.0f) : (-dirY * 14.0f - 8.0f - (float)rng.NextDouble() * 10.0f);
+            AddVfx(new VfxParticle {
+                kind = VfxKind.Dust,
+                x = spread * 0.7f - dirX * (landing ? 0.0f : displaySize * 0.18f),
+                y = footY + (float)(rng.NextDouble() * 6.0 - 3.0),
+                vx = vx, vy = vy,
+                life = 0, maxLife = (landing ? 0.44f : 0.36f) + (float)rng.NextDouble() * 0.14f,
+                size = landing ? 6.0f : 4.5f, sizeEnd = landing ? 13.0f : 10.0f,
+                color = Color.FromArgb(235, 238, 246)
+            });
+        }
+        if (landing) {
+            AddVfx(new VfxParticle {
+                kind = VfxKind.Ripple, x = 0.0f, y = footY,
+                life = 0, maxLife = 0.34f,
+                size = 8.0f, sizeEnd = displaySize * 0.34f,
+                color = Color.FromArgb(220, 226, 240), color2 = Color.White
+            });
+        }
+    }
+
+    private void SpawnEmote(string sym, Color fill, Color rim) {
+        if (!vfxEnabled) return;
+        // Replace existing emote of same symbol so it stays clean
+        for (int i = vfx.Count - 1; i >= 0; i--) {
+            if (vfx[i].kind == VfxKind.Emote) vfx.RemoveAt(i);
+        }
+        AddVfx(new VfxParticle {
+            kind = VfxKind.Emote,
+            x = (sym == "♪") ? 14.0f : 0.0f,
+            y = -displaySize * 0.42f,
+            vx = (sym == "♪") ? 8.0f : 0.0f,
+            vy = (sym == "♪") ? -18.0f : -10.0f,
+            life = 0, maxLife = 0.92f,
+            size = 14.5f,
+            color = fill, color2 = rim, text = sym
+        });
+    }
+
+    private void SpawnSleepZ() {
+        if (!vfxEnabled) return;
+        bool big = (rng.NextDouble() > 0.45);
+        AddVfx(new VfxParticle {
+            kind = VfxKind.SleepZ,
+            x = displaySize * 0.14f + (float)(rng.NextDouble() * 8.0),
+            y = -displaySize * 0.24f,
+            vx = 6.0f, vy = -16.0f - (float)(rng.NextDouble() * 6.0),
+            life = 0, maxLife = 1.65f,
+            size = big ? 12.0f : 9.5f,
+            phase = (float)(rng.NextDouble() * Math.PI * 2.0),
+            color = Color.FromArgb(132, 148, 208),
+            text = big ? "Z" : "z"
+        });
+    }
+
     private void SpawnHearts(int count) {
         TriggerBounce(-1.25f);
         for (int i = 0; i < count; i++) {
@@ -478,6 +637,20 @@ public class Cat3DCompanionPro : Form {
                 phase = (float)(rng.NextDouble() * Math.PI * 2.0)
             });
         }
+        if (vfxEnabled && count >= 3) {
+            SpawnEmote("♪", Color.FromArgb(255, 118, 162), Color.White);
+            for (int i = 0; i < 3; i++) {
+                double a = rng.NextDouble() * Math.PI * 2.0;
+                AddVfx(new VfxParticle {
+                    kind = VfxKind.Spark,
+                    x = (float)(rng.NextDouble() * 30.0 - 15.0),
+                    y = -displaySize * 0.28f + (float)(rng.NextDouble() * 12.0 - 6.0),
+                    vx = (float)Math.Cos(a) * 18.0f, vy = -18.0f - (float)rng.NextDouble() * 12.0f,
+                    life = 0, maxLife = 0.55f, size = 4.8f,
+                    color = Color.FromArgb(255, 224, 112), color2 = Color.White, style = 0
+                });
+            }
+        }
     }
 
     private void StartPounce(float dx, float dy, float dist) {
@@ -487,6 +660,8 @@ public class Cat3DCompanionPro : Form {
         pounceCooldown = 1.4f;
         pounceDirX = dx / Math.Max(1.0f, dist);
         pounceDirY = dy / Math.Max(1.0f, dist);
+        SpawnDust(3, pounceDirX, pounceDirY, false);
+        if (dist > 180.0f) SpawnEmote("!", Color.FromArgb(255, 196, 48), Color.FromArgb(145, 76, 12));
     }
 
     private void OnTick(object sender, EventArgs e) {
@@ -496,6 +671,10 @@ public class Cat3DCompanionPro : Form {
         if (dt > 0.050f) dt = 0.050f;
         if (pounceCooldown > 0) pounceCooldown = Math.Max(0, pounceCooldown - dt);
         if (petCooldown > 0) petCooldown = Math.Max(0, petCooldown - dt);
+        if (dustCooldown > 0) dustCooldown = Math.Max(0, dustCooldown - dt);
+        if (sleepZCooldown > 0) sleepZCooldown = Math.Max(0, sleepZCooldown - dt);
+        lastClickAge = Math.Min(9.0f, lastClickAge + dt);
+        if (lastClickAge > 0.72f) clickCombo = 0;
         fxClock += dt;
         targetBankAngle = 0.0f;
 
@@ -513,6 +692,28 @@ public class Cat3DCompanionPro : Form {
             h.x += (h.vx + (float)Math.Sin(h.life * 6.0f + h.phase) * 10.0f) * dt;
             h.y += h.vy * dt;
             if (h.life >= h.maxLife) hearts.RemoveAt(i);
+        }
+
+        for (int i = vfx.Count - 1; i >= 0; i--) {
+            var p = vfx[i];
+            p.life += dt;
+            if (p.kind == VfxKind.Spark) {
+                float drag = (float)Math.Exp(-dt * 4.5f);
+                p.vx *= drag; p.vy = p.vy * drag + 28.0f * dt;
+                p.x += p.vx * dt; p.y += p.vy * dt;
+                p.angle += 140.0f * dt;
+            } else if (p.kind == VfxKind.Dust) {
+                float drag = (float)Math.Exp(-dt * 5.0f);
+                p.vx *= drag; p.vy *= drag;
+                p.x += p.vx * dt; p.y += p.vy * dt;
+            } else if (p.kind == VfxKind.SleepZ) {
+                p.x += (p.vx + (float)Math.Sin(p.life * 3.6f + p.phase) * 9.0f) * dt;
+                p.y += p.vy * dt;
+            } else if (p.kind == VfxKind.Emote) {
+                p.x += p.vx * dt; p.y += p.vy * dt;
+                p.vy *= (float)Math.Exp(-dt * 3.5f);
+            }
+            if (p.life >= p.maxLife) vfx.RemoveAt(i);
         }
 
         Point target = Cursor.Position;
@@ -562,6 +763,7 @@ public class Cat3DCompanionPro : Form {
                 velX = 0.0f; velY = 0.0f;
                 state = CatState.CornerSleep;
                 animFrame = (animFrame + dt * 3.2f) % 8.0f;
+                if (sleepZCooldown <= 0.0f) { SpawnSleepZ(); sleepZCooldown = 0.92f; }
             }
             bankAngle += (targetBankAngle - bankAngle) * (1.0f - (float)Math.Exp(-dt * 10.0f));
             RenderFromAtlas();
@@ -614,11 +816,21 @@ public class Cat3DCompanionPro : Form {
         if (leftDown && !wasLeftDown && state != CatState.Dizzy) {
             idleSec = 0.0f;
             idleActionTimer = 10.0f + (float)rng.NextDouble() * 8.0f;
+            bool isDouble = (lastClickAge < 0.36f);
+            clickCombo = (lastClickAge < 0.68f) ? (clickCombo + 1) : 1;
+            lastClickAge = 0.0f;
+            bool isSpecial = isDouble || (clickCombo >= 3);
+            if (clickCombo >= 3) clickCombo = 0;
+
             if (state == CatState.Swat) {
                 queuedSwat = true;
+                SpawnClickVfx(dx, dy, isSpecial);
+                if (isSpecial) { TriggerBounce(-1.35f); SpawnHearts(2); }
             } else if (dist <= 95.0f) {
                 FacePoint(dx, dy, true);
-                TriggerBounce(1.05f);
+                TriggerBounce(isSpecial ? 1.45f : 1.05f);
+                SpawnClickVfx(dx, dy, isSpecial);
+                if (isSpecial) SpawnHearts(2);
                 state = CatState.Swat; swatProgress = 0.0f; queuedSwat = false;
             } else if (pounceCooldown <= 0 && state != CatState.Pounce) {
                 TriggerBounce(1.20f);
@@ -626,6 +838,16 @@ public class Cat3DCompanionPro : Form {
             }
         }
         wasLeftDown = leftDown;
+
+        // Right-click near pet -> cute curious head-tilt & '?' emote!
+        bool rightDown = (GetAsyncKeyState(0x02) & 0x8000) != 0;
+        if (rightDown && !wasRightDown && state != CatState.Dizzy && dist <= 145.0f) {
+            FacePoint(dx, dy, false);
+            bankAngle = (dx >= 0.0f) ? 8.5f : -8.5f;
+            TriggerBounce(0.78f);
+            SpawnEmote("?", Color.FromArgb(92, 184, 255), Color.FromArgb(26, 78, 138));
+        }
+        wasRightDown = rightDown;
 
         if ((state == CatState.Roam || state == CatState.Stretch || state == CatState.Groom) && (dist > START_WALK_DIST + 16.0f || cursorMoved > 16.0f)) {
             state = dist > START_WALK_DIST ? CatState.Walk : CatState.Sit;
@@ -659,7 +881,7 @@ public class Cat3DCompanionPro : Form {
             } else {
                 velX *= 0.8f; velY *= 0.8f;
             }
-            if (pounceProgress >= 1.0f) { TriggerBounce(-1.45f); state = dist > STOP_WALK_DIST + 8.0f ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
+            if (pounceProgress >= 1.0f) { TriggerBounce(-1.45f); SpawnDust(4, pounceDirX, pounceDirY, true); state = dist > STOP_WALK_DIST + 8.0f ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
         } else if (state == CatState.Stretch) {
             velX = 0.0f; velY = 0.0f;
             actionProgress += dt * 0.65f;
@@ -698,6 +920,10 @@ public class Cat3DCompanionPro : Form {
                 catX += velX * dt; catY += velY * dt;
                 float curSp = (float)Math.Sqrt(velX * velX + velY * velY);
                 animFrame = (animFrame + dt * (6.2f + curSp * 0.023f)) % 8.0f;
+                if ((curSp > 195.0f || Math.Abs(bankAngle) > 2.6f) && dustCooldown <= 0.0f) {
+                    SpawnDust(1, dx / dist, dy / dist, false);
+                    dustCooldown = 0.14f;
+                }
             }
         } else {
             // Smoothly damp any leftover velocity when sitting/loafing
@@ -732,6 +958,7 @@ public class Cat3DCompanionPro : Form {
                 } else if (idleSec > 7.0f) {
                     if (state != CatState.Loaf) { state = CatState.Loaf; animFrame = 0.0f; }
                     animFrame = (animFrame + dt * 3.6f) % 8.0f;
+                    if (idleSec > 10.5f && sleepZCooldown <= 0.0f) { SpawnSleepZ(); sleepZCooldown = 1.15f; }
                 } else {
                     if (state != CatState.Sit) { state = CatState.Sit; animFrame = 0.0f; }
                     animFrame = (animFrame + dt * 6.8f) % 8.0f;
@@ -759,15 +986,97 @@ public class Cat3DCompanionPro : Form {
     }
 
     private void DrawStar(Graphics g, float cx, float cy, float r) {
+        DrawSparkStar(g, cx, cy, r, 0.0f, Color.FromArgb(245, 255, 214, 62), Color.FromArgb(200, 140, 86, 12));
+    }
+
+    private void DrawSparkStar(Graphics g, float cx, float cy, float r, float deg, Color fill, Color rim) {
         PointF[] pts = new PointF[8];
+        double rad0 = deg * Math.PI / 180.0;
         for (int i = 0; i < 8; i++) {
-            float rad = (i % 2 == 0) ? r : r * 0.38f;
-            double a = i * Math.PI / 4.0;
+            float rad = (i % 2 == 0) ? r : r * 0.36f;
+            double a = rad0 + i * Math.PI / 4.0;
             pts[i] = new PointF(cx + (float)Math.Cos(a) * rad, cy + (float)Math.Sin(a) * rad);
         }
-        using (SolidBrush br = new SolidBrush(Color.FromArgb(245, 255, 214, 62)))
-        using (Pen p = new Pen(Color.FromArgb(200, 140, 86, 12), 1.1f)) {
+        using (SolidBrush br = new SolidBrush(fill))
+        using (Pen p = new Pen(rim, 1.0f)) {
             g.FillPolygon(br, pts); g.DrawPolygon(p, pts);
+        }
+    }
+
+    private void DrawVfxLayer(Graphics g, float cx0, float cy0, bool behindPet) {
+        foreach (var p in vfx) {
+            bool isBehind = (p.kind == VfxKind.Dust || (p.kind == VfxKind.Ripple && p.y > 0.0f));
+            if (isBehind != behindPet) continue;
+            float t = Math.Min(1.0f, p.life / p.maxLife);
+            float easeOut = 1.0f - (1.0f - t) * (1.0f - t);
+            float px = cx0 + p.x, py = cy0 + p.y;
+
+            if (p.kind == VfxKind.Dust) {
+                int a = (int)(130 * (1.0f - t) * (1.0f - t));
+                if (a <= 2) continue;
+                float r = p.size + (p.sizeEnd - p.size) * easeOut;
+                using (SolidBrush br = new SolidBrush(Color.FromArgb(a, p.color.R, p.color.G, p.color.B))) {
+                    g.FillEllipse(br, px - r, py - r, r * 2.0f, r * 2.0f);
+                }
+            } else if (p.kind == VfxKind.Ripple) {
+                int a = (int)(205 * (1.0f - t) * (1.0f - t));
+                if (a <= 2) continue;
+                float r = p.size + (p.sizeEnd - p.size) * easeOut;
+                float w = Math.Max(1.0f, 2.6f * (1.0f - t));
+                using (Pen pen = new Pen(Color.FromArgb(a, p.color.R, p.color.G, p.color.B), w)) {
+                    g.DrawEllipse(pen, px - r, py - r, r * 2.0f, r * 2.0f);
+                }
+            } else if (p.kind == VfxKind.SwipeArc) {
+                int a = (int)(230 * (1.0f - t));
+                if (a <= 2) continue;
+                float r = p.size;
+                using (Pen pen = new Pen(Color.FromArgb(a, p.color2.R, p.color2.G, p.color2.B), Math.Max(1.2f, 3.8f * (1.0f - t)))) {
+                    pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+                    g.DrawArc(pen, px - r, py - r, r * 2.0f, r * 2.0f, p.angle - 48.0f + t * 22.0f, 96.0f * (1.0f - t * 0.35f));
+                }
+                using (Pen penIn = new Pen(Color.FromArgb(a, p.color.R, p.color.G, p.color.B), Math.Max(0.9f, 1.8f * (1.0f - t)))) {
+                    penIn.StartCap = LineCap.Round; penIn.EndCap = LineCap.Round;
+                    g.DrawArc(penIn, px - r, py - r, r * 2.0f, r * 2.0f, p.angle - 42.0f + t * 22.0f, 84.0f * (1.0f - t * 0.35f));
+                }
+            } else if (p.kind == VfxKind.Spark) {
+                int a = (int)(245 * (1.0f - t * t));
+                if (a <= 2) continue;
+                float r = p.size * (1.0f - t * 0.45f);
+                if (p.style == 0) {
+                    DrawSparkStar(g, px, py, r, p.angle, Color.FromArgb(a, p.color.R, p.color.G, p.color.B), Color.FromArgb(Math.Min(255, a), p.color2.R, p.color2.G, p.color2.B));
+                } else if (p.style == 1) {
+                    using (SolidBrush br = new SolidBrush(Color.FromArgb(a, p.color.R, p.color.G, p.color.B)))
+                    using (Pen pen = new Pen(Color.FromArgb(a, 255, 255, 255), 1.0f)) {
+                        g.FillEllipse(br, px - r * 0.65f, py - r * 0.85f, r * 1.3f, r * 1.7f);
+                        g.DrawEllipse(pen, px - r * 0.65f, py - r * 0.85f, r * 1.3f, r * 1.7f);
+                    }
+                } else {
+                    using (SolidBrush br = new SolidBrush(Color.FromArgb(a, p.color.R, p.color.G, p.color.B))) {
+                        g.FillEllipse(br, px - r * 0.75f, py - r * 0.75f, r * 1.5f, r * 1.5f);
+                    }
+                }
+            } else if (p.kind == VfxKind.Emote) {
+                float pop = (t < 0.18f) ? (0.4f + (t / 0.18f) * 0.78f) : (t < 0.30f ? 1.18f - ((t - 0.18f) / 0.12f) * 0.18f : 1.0f);
+                int a = (t > 0.68f) ? (int)(245 * (1.0f - (t - 0.68f) / 0.32f)) : 245;
+                if (a <= 2) continue;
+                float fsz = Math.Max(8.0f, p.size * pop);
+                using (Font f = new Font("Segoe UI", fsz, FontStyle.Bold))
+                using (SolidBrush shadow = new SolidBrush(Color.FromArgb(Math.Min(255, a), p.color2.R, p.color2.G, p.color2.B)))
+                using (SolidBrush fg = new SolidBrush(Color.FromArgb(Math.Min(255, a), p.color.R, p.color.G, p.color.B))) {
+                    SizeF ms = g.MeasureString(p.text, f);
+                    float tx = px - ms.Width * 0.5f, ty = py - ms.Height * 0.5f;
+                    g.DrawString(p.text, f, shadow, tx + 1.2f, ty + 1.2f);
+                    g.DrawString(p.text, f, fg, tx, ty);
+                }
+            } else if (p.kind == VfxKind.SleepZ) {
+                int a = (t < 0.2f) ? (int)(210 * (t / 0.2f)) : (int)(210 * (1.0f - (t - 0.2f) / 0.8f));
+                if (a <= 2) continue;
+                float fsz = p.size * (0.78f + t * 0.42f);
+                using (Font f = new Font("Segoe UI", fsz, FontStyle.Bold))
+                using (SolidBrush zb = new SolidBrush(Color.FromArgb(Math.Max(0, Math.Min(255, a)), p.color.R, p.color.G, p.color.B))) {
+                    g.DrawString(p.text, f, zb, px, py);
+                }
+            }
         }
     }
 
@@ -797,13 +1106,13 @@ public class Cat3DCompanionPro : Form {
         }
 
         int sz = displaySize;
-        int winLeft = (int)Math.Round(catX - sz * 0.5f);
+        int winLeft = (int)Math.Round(catX - sz * 0.5f) - PAD;
         int winTop  = (int)Math.Round(catY - sz * 0.62f) - HEADROOM;
         int tiltQ   = (int)Math.Round(bankAngle * 4.0f);
         int squashQ = (int)Math.Round(squashVal * 200.0f);
-        bool hasFx  = (hearts.Count > 0) || (state == CatState.Dizzy) || (state == CatState.CornerSleep);
+        bool hasFx  = (hearts.Count > 0) || (vfx.Count > 0) || (state == CatState.Dizzy) || (state == CatState.ScrollRoll);
 
-        // Zero-redraw fast path: if sprite frame & transform didn't change, just reposition window!
+        // Zero-redraw fast path: if sprite frame & transform didn't change and no FX active, just reposition window!
         if (!hasFx && row == lastRow && col == lastCol && sz == lastSz && tiltQ == lastTiltQ && squashQ == lastSquashQ && IsWindowVisible(this.Handle)) {
             if (winLeft != lastWinLeft || winTop != lastWinTop) {
                 SetWindowPos(this.Handle, new IntPtr(-1), winLeft, winTop, 0, 0, 0x0001 | 0x0010);
@@ -812,7 +1121,7 @@ public class Cat3DCompanionPro : Form {
             return;
         }
 
-        int bmpW = sz, bmpH = sz + HEADROOM;
+        int bmpW = sz + PAD * 2, bmpH = sz + HEADROOM + PAD_B;
         if (frameBuf == null || frameBufSize != sz) {
             if (frameGfx != null) frameGfx.Dispose();
             if (frameBuf != null) frameBuf.Dispose();
@@ -826,44 +1135,56 @@ public class Cat3DCompanionPro : Form {
         Graphics g = frameGfx;
         g.Clear(Color.Transparent);
 
-        // Apply subtle banking lean into curves & squash-stretch bounce anchored at paws!
+        float cx0 = PAD + sz * 0.5f;
+        float cy0 = HEADROOM + sz * 0.62f;
+
+        // 1. Background VFX (dust puffs & ground landing ripples behind the pet)
+        if (vfx.Count > 0) DrawVfxLayer(g, cx0, cy0, true);
+
+        // 2. Subtle ScrollRoll wind swirl around pet
+        if (vfxEnabled && state == CatState.ScrollRoll) {
+            float sr = sz * 0.34f;
+            float sa = (fxClock * 540.0f) % 360.0f;
+            using (Pen sw = new Pen(Color.FromArgb(135, 220, 232, 255), 2.2f)) {
+                sw.StartCap = LineCap.Round; sw.EndCap = LineCap.Round;
+                g.DrawArc(sw, cx0 - sr, HEADROOM + sz * 0.55f - sr, sr * 2.0f, sr * 2.0f, sa, 95.0f);
+                g.DrawArc(sw, cx0 - sr, HEADROOM + sz * 0.55f - sr, sr * 2.0f, sr * 2.0f, sa + 180.0f, 80.0f);
+            }
+        }
+
+        // 3. Apply subtle banking lean into curves & squash-stretch bounce anchored at paws!
         if (tiltQ != 0 || squashQ != 0) {
             var saved = g.Save();
-            float pivotX = sz * 0.5f;
+            float pivotX = PAD + sz * 0.5f;
             float pivotY = HEADROOM + sz * 0.86f;
             g.TranslateTransform(pivotX, pivotY);
             if (tiltQ != 0) g.RotateTransform(bankAngle);
             if (squashQ != 0) g.ScaleTransform(1.0f - squashVal, 1.0f + squashVal);
             g.TranslateTransform(-pivotX, -pivotY);
-            g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+            g.DrawImage(atlas, new Rectangle(PAD, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
             g.Restore(saved);
         } else {
-            g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+            g.DrawImage(atlas, new Rectangle(PAD, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
         }
 
-        if (state == CatState.CornerSleep) {
-            float zOff = (fxClock * 12.0f) % 24.0f;
-            int zAlpha = (int)(210 * (1.0f - zOff / 24.0f));
-            using (Font f = new Font("Segoe UI", 10.0f, FontStyle.Bold))
-            using (SolidBrush zb = new SolidBrush(Color.FromArgb(Math.Max(0, zAlpha), 130, 140, 185))) {
-                g.DrawString("z", f, zb, sz * 0.62f, HEADROOM + sz * 0.12f - zOff);
-            }
-        }
+        // 4. Foreground VFX (click sparkles, swipe arcs, ripples, emotes, Zzz)
+        if (vfx.Count > 0) DrawVfxLayer(g, cx0, cy0, false);
 
-        // Orbiting golden dizzy stars above head when shaken!
+        // 5. Orbiting golden dizzy stars above head when shaken!
         if (state == CatState.Dizzy) {
             for (int s = 0; s < 3; s++) {
                 double a = fxClock * 6.5 + s * (Math.PI * 2.0 / 3.0);
-                float sx = sz * 0.5f + (float)Math.Cos(a) * (sz * 0.24f);
+                float sx = PAD + sz * 0.5f + (float)Math.Cos(a) * (sz * 0.24f);
                 float sy = HEADROOM + sz * 0.18f + (float)Math.Sin(a) * 7.0f;
                 DrawStar(g, sx, sy, 7.5f);
             }
         }
 
+        // 6. Floating pink petting hearts
         foreach (var h in hearts) {
             float t = h.life / h.maxLife;
             int alpha = (int)(245 * (1.0f - t * t));
-            DrawHeart(g, sz * 0.5f + h.x, HEADROOM + sz * 0.22f + h.y, 13.0f * h.scale, Math.Max(0, Math.Min(255, alpha)));
+            DrawHeart(g, PAD + sz * 0.5f + h.x, HEADROOM + sz * 0.22f + h.y, 13.0f * h.scale, Math.Max(0, Math.Min(255, alpha)));
         }
 
         PushLayeredBitmap(frameBuf, winLeft, winTop);

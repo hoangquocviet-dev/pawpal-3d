@@ -14,17 +14,18 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
 
 - 8 mẫu pet 3D xoay 16 hướng ở 60 FPS: Mèo Đen, Mèo Xiêm, Mèo Cam Mướp, Mèo Tam Thể, Mèo Xám Anh, Cún Shiba Inu, Gấu Trúc Panda và Capybara đội quả quýt.
 - Phản ứng theo thao tác chuột:
-  - Di chuột: chạy 360 độ đuổi theo con trỏ (có vùng đệm chống cà giật khi nhích nhẹ).
-  - Click gần: vung chân đánh vào chấm chuột (click liên tục sẽ đánh trọn từng phát).
-  - Click xa / vẩy chuột nhanh: phóng người nhảy vồ.
-  - Cuộn con lăn chuột (Scroll): cuộn tròn lăn vòng.
+  - Di chuột: chạy 360 độ đuổi theo con trỏ với quán tính mượt, nghiêng người theo góc cua và nhả nhẹ bụi chân khi chạy nhanh.
+  - Click gần: vung chân đánh kèm vòng sóng, vệt vuốt sáng và hạt hiệu ứng đổi màu theo đồ chơi đang chọn (sao vàng, tia laser đỏ, giọt nước cá, bông len pastel); double-click hoặc click liên tục sẽ tung combo sao + tim.
+  - Click xa / vẩy chuột nhanh: bật dấu chấm than `!`, nhún lấy đà phóng người nhảy vồ và bung bụi tiếp đất.
+  - Chuột phải gần pet: nghiêng đầu tò mò và hiện dấu `?`.
+  - Cuộn con lăn chuột (Scroll): cuộn tròn lăn vòng kèm vệt gió xoay.
   - Lắc chuột nhanh (Shake): chóng mặt ngã ngửa, sao quay trên đầu.
-  - Xoa đầu: rê chuột lắc nhẹ trên người pet để hiện trái tim nhỏ.
-  - Để yên chuột: ngồi chớp mắt, nằm cuộn ngủ, thỉnh thoảng tự duỗi người, rửa mặt hoặc đi dạo quanh chuột.
+  - Xoa đầu: rê chuột lắc nhẹ trên người pet để nhún vui, hiện trái tim hồng, nốt nhạc và đốm sáng.
+  - Để yên chuột: ngồi vẫy đuôi mềm, nằm cuộn ngủ tỏa chữ `Zzz`, thỉnh thoảng tự duỗi người, rửa mặt hoặc đi dạo quanh chuột.
 - Chuột phải biểu tượng ở góc phải Taskbar (Windows) hoặc Menu Bar (macOS) để chỉnh:
   - Chế độ tập trung (phím tắt `Alt + Shift + C` trên Windows, `Option + Shift + C` trên macOS): cho pet ra góc màn hình nằm ngủ và trả lại con trỏ mặc định.
   - Đổi 8 mẫu pet 3D và đổi đồ chơi ở con trỏ (Chấm đen, Chấm laser đỏ, Con cá, Cuộn len hoặc Mũi tên mặc định).
-  - 5 mức kích thước (48px, 64px, 84px, 108px, 140px), tự nhớ lựa chọn.
+  - 5 mức kích thước (48px, 64px, 84px, 108px, 140px), bật/tắt Hiệu ứng tương tác (VFX), tự nhớ lựa chọn.
   - Tự khởi động cùng Windows.
 
 ## Cách tải từ GitHub (cho người mới)
