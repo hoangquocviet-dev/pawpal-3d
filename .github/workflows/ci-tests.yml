@@ -1,0 +1,33 @@
+name: CI Tests (PR Gate)
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependency (Pillow)
+        run: pip install pillow
+      - name: Run cross-platform asset & integrity tests
+        run: python tests/run_tests.py
+      - name: Run Windows native Win32 & PowerShell tests
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/test_windows.ps1
+
+  macos-swift-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Swift compiles for Apple Silicon & Intel
+        run: |
+          swiftc -O -target arm64-apple-macos13.0 macos/CatCursorMac.swift -framework Cocoa -o /tmp/PawPal3D-arm64
+          swiftc -O -target x86_64-apple-macos13.0 macos/CatCursorMac.swift -framework Cocoa -o /tmp/PawPal3D-x86_64
+          echo "macOS Universal Swift compile OK!"

@@ -78,6 +78,15 @@ python src/generate_toy_cursors.py
 
 Cứ thoải mái fork repo và gửi **Pull Request** (hoặc mở Issue góp ý), mình sẽ xem và merge vào để mọi người cùng dùng.
 
+### Kiểm thử trước khi gửi PR
+
+Mọi Pull Request sẽ tự động chạy bộ kiểm thử CI (Windows + macOS). Bạn cũng có thể tự chạy kiểm thử trên máy trước khi gửi PR:
+
+```powershell
+python tests/run_tests.py
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/test_windows.ps1
+```
+
 ## Giấy phép
 
 Phát hành theo giấy phép [MIT License](LICENSE).
