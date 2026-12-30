@@ -1,6 +1,6 @@
-# Cute Cat Cursor (Windows & macOS)
+# PawPal 3D (Windows & macOS)
 
-Tiện ích nhỏ cho Windows 10/11 và macOS 13+ tạo thú cưng 3D chạy đuổi theo con trỏ chuột trên màn hình, kèm bộ con trỏ chuột làm sẵn.
+PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 13+, tạo thú cưng 3D chạy đuổi theo con trỏ chuột trên màn hình, kèm bộ con trỏ đồ chơi làm sẵn.
 
 - Bản Windows chạy trực tiếp bằng PowerShell + WinForms có sẵn, không cần cài thêm phần mềm hay thư viện ngoài, không hiện cửa sổ terminal.
 - Bản macOS viết bằng Swift + AppKit native (hỗ trợ cả Apple Silicon và Intel), tự động build qua GitHub Actions.
@@ -14,7 +14,7 @@ Tiện ích nhỏ cho Windows 10/11 và macOS 13+ tạo thú cưng 3D chạy đu
 
 - 8 mẫu pet 3D xoay 12 hướng: Mèo Đen, Mèo Xiêm, Mèo Cam Mướp, Mèo Tam Thể, Mèo Xám Anh, Cún Shiba Inu, Gấu Trúc Panda và Capybara đội quả quýt.
 - Phản ứng theo thao tác chuột:
-  - Di chuột: chạy 360 độ đuổi theo con trỏ (chống cà giật khi nhích nhẹ).
+  - Di chuột: chạy 360 độ đuổi theo con trỏ (có vùng đệm chống cà giật khi nhích nhẹ).
   - Click gần: vung chân đánh vào chấm chuột (click liên tục sẽ đánh trọn từng phát).
   - Click xa / vẩy chuột nhanh: phóng người nhảy vồ.
   - Cuộn con lăn chuột (Scroll): cuộn tròn lăn vòng.
@@ -38,10 +38,10 @@ Lưu ý: Nếu Windows SmartScreen hiện cảnh báo khi chạy file `.vbs` t�
 
 ## Cách dùng trên macOS
 
-1. Vào tab **Actions -> Build macOS App** trên repo này để tải file `CuteCatCursor-macOS-Universal.zip` (hoặc tự compile trực tiếp trên Mac bằng lệnh bên dưới):
+1. Vào tab **Actions -> Build macOS App** trên repo này để tải file `PawPal3D-macOS-Universal.zip` (hoặc tự compile trực tiếp trên Mac):
    ```bash
-   swiftc -O macos/CatCursorMac.swift -framework Cocoa -o CuteCatCursor
-   ./CuteCatCursor
+   swiftc -O macos/CatCursorMac.swift -framework Cocoa -o PawPal3D
+   ./PawPal3D
    ```
 2. Lần đầu mở trên macOS, vào **System Settings -> Privacy & Security -> Accessibility** cấp quyền cho app để nhận sự kiện click/scroll toàn hệ thống.
 
@@ -54,3 +54,17 @@ pip install numpy pillow
 python src/render_4skins_3d.py
 python src/generate_toy_cursors.py
 ```
+
+## Đóng góp (Pull Request)
+
+Đây là repo mở dùng chung cho cộng đồng, hoàn toàn miễn phí theo giấy phép MIT. Nếu bạn muốn:
+
+- Thêm mẫu pet 3D mới (cáo, vịt, ếch, thỏ, corgi...)
+- Thêm hành động, phụ kiện hoặc tối ưu mượt hơn cho Windows / macOS / Linux
+- Sửa lỗi hoặc cải thiện giao diện
+
+Cứ thoải mái fork repo và gửi **Pull Request** (hoặc mở Issue góp ý), mình sẽ xem và merge vào để mọi người cùng dùng.
+
+## Giấy phép
+
+Phát hành theo giấy phép [MIT License](LICENSE).
