@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Path $installDataDir -Force | Out-Null
 
 # Sync atlases, toys & helper scripts to %LOCALAPPDATA%\CuteCatCursor\data so Autostart & Toys always work!
 foreach ($f in @(
-    "cat3d-black.png","cat3d-white.png","cat3d-orange.png","cat3d-gray.png",
+    "cat3d-black.png","cat3d-siamese.png","cat3d-white.png","cat3d-orange.png","cat3d-gray.png",
     "dot-arrow.cur","toy-laser.cur","toy-fish.cur","toy-yarn.cur",
     "apply-dot-cursor.ps1","restore-default-cursor.ps1","BlackCatCompanion.ps1"
 )) {
@@ -83,7 +83,7 @@ public class Cat3DCompanionPro : Form {
     private Timer timer;
     private NotifyIcon tray;
 
-    private ToolStripMenuItem miBlack, miWhite, miOrange, miGray, miAutostart, miFocus;
+    private ToolStripMenuItem miBlack, miSiamese, miWhite, miOrange, miGray, miAutostart, miFocus;
     private ToolStripMenuItem miSz48, miSz64, miSz84, miSz108, miSz140;
     private ToolStripMenuItem miToyDot, miToyLaser, miToyFish, miToyYarn, miToyDefault;
 
@@ -125,7 +125,7 @@ public class Cat3DCompanionPro : Form {
 
         if (File.Exists(skinPrefFile)) {
             string s = File.ReadAllText(skinPrefFile).Trim().ToLower();
-            if (s == "black" || s == "white" || s == "orange" || s == "gray") currentSkin = s;
+            if (s == "black" || s == "siamese" || s == "white" || s == "orange" || s == "gray") currentSkin = s;
         }
         if (File.Exists(sizePrefFile)) {
             int savedSz;
@@ -230,10 +230,11 @@ public class Cat3DCompanionPro : Form {
 
     private void UpdateSkinChecks() {
         if (miBlack == null) return;
-        miBlack.Checked  = (currentSkin == "black");
-        miWhite.Checked  = (currentSkin == "white");
-        miOrange.Checked = (currentSkin == "orange");
-        miGray.Checked   = (currentSkin == "gray");
+        miBlack.Checked   = (currentSkin == "black");
+        miSiamese.Checked = (currentSkin == "siamese");
+        miWhite.Checked   = (currentSkin == "white");
+        miOrange.Checked  = (currentSkin == "orange");
+        miGray.Checked    = (currentSkin == "gray");
     }
 
     private void UpdateSizeChecks() {
@@ -282,11 +283,12 @@ public class Cat3DCompanionPro : Form {
         menu.Items.Add(new ToolStripSeparator());
 
         ToolStripMenuItem skinMenu = new ToolStripMenuItem("Đổi giống mèo 3D");
-        miBlack  = new ToolStripMenuItem("Mèo Đen (Mắt vàng)", null, (s, e) => LoadSkin("black"));
-        miWhite  = new ToolStripMenuItem("Mèo Trắng (Mắt xanh)", null, (s, e) => LoadSkin("white"));
-        miOrange = new ToolStripMenuItem("Mèo Cam (Mắt xanh lá)", null, (s, e) => LoadSkin("orange"));
-        miGray   = new ToolStripMenuItem("Mèo Xám Anh (Mắt vàng đồng)", null, (s, e) => LoadSkin("gray"));
-        skinMenu.DropDownItems.AddRange(new ToolStripItem[] { miBlack, miWhite, miOrange, miGray });
+        miBlack   = new ToolStripMenuItem("Mèo Đen (Mắt vàng)", null, (s, e) => LoadSkin("black"));
+        miSiamese = new ToolStripMenuItem("Mèo Xiêm (Mắt xanh băng)", null, (s, e) => LoadSkin("siamese"));
+        miOrange  = new ToolStripMenuItem("Mèo Cam Mướp (Yếm & tất trắng)", null, (s, e) => LoadSkin("orange"));
+        miWhite   = new ToolStripMenuItem("Mèo Tam Thể Kem (Mắt xanh biển)", null, (s, e) => LoadSkin("white"));
+        miGray    = new ToolStripMenuItem("Mèo Xám Anh (Yếm trắng, mắt đồng)", null, (s, e) => LoadSkin("gray"));
+        skinMenu.DropDownItems.AddRange(new ToolStripItem[] { miBlack, miSiamese, miOrange, miWhite, miGray });
         menu.Items.Add(skinMenu);
         UpdateSkinChecks();
 

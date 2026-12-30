@@ -1,5 +1,6 @@
 import math
 import os
+import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
@@ -7,50 +8,20 @@ from PIL import Image, ImageDraw
 
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# 4 3D Cat Skins: (fur_base_rgb, fur_diff_rgb, fur_rim_rgb, iris_rgb, rim_iris_rgb, ear_tint_rgb)
-SKINS = {
-    "black": {
-        "base": (8.0, 8.0, 11.0),
-        "diff": (24.0, 25.0, 31.0),
-        "fill": (9.0, 10.0, 14.0),
-        "rim":  (34.0, 36.0, 44.0),
-        "spec": (12.0, 12.0, 16.0),
-        "iris": (236.0, 176.0, 28.0),   # Amber gold
-        "iris_rim": (74.0, 48.0, 14.0),
-    },
-    "white": {
-        "base": (196.0, 198.0, 206.0),
-        "diff": (52.0, 52.0, 50.0),
-        "fill": (18.0, 20.0, 26.0),
-        "rim":  (28.0, 30.0, 36.0),
-        "spec": (18.0, 18.0, 20.0),
-        "iris": (78.0, 178.0, 245.0),   # Sky sapphire blue
-        "iris_rim": (28.0, 82.0, 138.0),
-    },
-    "orange": {
-        "base": (188.0, 98.0, 32.0),
-        "diff": (66.0, 54.0, 28.0),
-        "fill": (24.0, 18.0, 10.0),
-        "rim":  (42.0, 28.0, 16.0),
-        "spec": (18.0, 14.0, 10.0),
-        "iris": (92.0, 198.0, 96.0),    # Emerald green
-        "iris_rim": (34.0, 92.0, 40.0),
-    },
-    "gray": {
-        "base": (78.0, 84.0, 96.0),
-        "diff": (56.0, 60.0, 70.0),
-        "fill": (20.0, 22.0, 28.0),
-        "rim":  (36.0, 40.0, 48.0),
-        "spec": (16.0, 18.0, 22.0),
-        "iris": (235.0, 152.0, 42.0),   # British Shorthair copper gold
-        "iris_rim": (96.0, 54.0, 16.0),
-    },
-}
-
 
 def smin(a, b, k=0.08):
     h = np.maximum(k - np.abs(a - b), 0.0) / k
     return np.minimum(a, b) - h * h * k * 0.25
+
+
+def smoothstep(edge0, edge1, x):
+    t = np.clip((x - edge0) / (edge1 - edge0 + 1e-8), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def mix3(c1, c2, f):
+    f = f[..., None]
+    return c1 * (1.0 - f) + c2 * f
 
 
 def sd_sphere(p, c, r):
@@ -111,7 +82,6 @@ def make_pose(state, t):
         c1 = max(0.0, math.cos(ang))
         c2 = max(0.0, math.cos(ang + math.pi))
         bounce = abs(s1) * 0.045
-
         pose["body_a"] = np.array([0.0, 0.36 + bounce, -0.30], dtype=np.float32)
         pose["body_b"] = np.array([0.0, 0.42 + bounce, 0.22], dtype=np.float32)
         pose["body_ra"] = 0.25
@@ -129,7 +99,6 @@ def make_pose(state, t):
             (np.array([sway * 0.3, 0.66 + bounce, -0.60]), np.array([sway * 0.85, 0.94 + bounce, -0.56]), 0.052, 0.038),
             (np.array([sway * 0.85, 0.94 + bounce, -0.56]), np.array([sway * 1.15, 1.12 + bounce, -0.46]), 0.038, 0.022),
         ]
-
     elif state == "pounce":
         arc = math.sin(t * math.pi)
         stretch = arc * 0.22
@@ -149,7 +118,6 @@ def make_pose(state, t):
             (np.array([0.0, 0.42 + lift * 0.7, -0.46 - stretch * 0.5]), np.array([0.0, 0.66 + lift * 0.8, -0.74 - stretch * 0.5]), 0.065, 0.044),
             (np.array([0.0, 0.66 + lift * 0.8, -0.74 - stretch * 0.5]), np.array([0.0, 0.92 + lift * 0.8, -0.96 - stretch * 0.5]), 0.044, 0.022),
         ]
-
     elif state == "sit":
         breath = math.sin(ang) * 0.015
         sway = math.sin(ang) * 0.12
@@ -169,7 +137,6 @@ def make_pose(state, t):
             (np.array([0.0, 0.09, -0.28]), np.array([sway * 0.5, 0.07, -0.62]), 0.065, 0.044),
             (np.array([sway * 0.5, 0.07, -0.62]), np.array([sway * 1.35, 0.07, -0.94]), 0.044, 0.022),
         ]
-
     elif state == "swat":
         if t < 0.32:
             u = t / 0.32
@@ -181,7 +148,6 @@ def make_pose(state, t):
         else:
             u = (t - 0.68) / 0.32
             paw_y, paw_z, paw_x, lean = 0.10 - u * 0.03, 0.42 * (1.0 - u) + 0.22 * u, -0.01 * (1.0 - u) + 0.10 * u, 0.0
-
         pose["body_a"] = np.array([0.0, 0.26, -0.10 + lean * 0.4], dtype=np.float32)
         pose["body_b"] = np.array([0.0, 0.55 - lean * 0.3, 0.08 + lean], dtype=np.float32)
         pose["body_ra"] = 0.29
@@ -198,7 +164,6 @@ def make_pose(state, t):
             (np.array([0.0, 0.18, -0.32]), np.array([flick * 0.5, 0.42 + flick * 0.5, -0.56]), 0.065, 0.044),
             (np.array([flick * 0.5, 0.42 + flick * 0.5, -0.56]), np.array([flick * 1.1, 0.70 + flick * 0.6, -0.62]), 0.044, 0.022),
         ]
-
     elif state == "loaf":
         breath = math.sin(ang) * 0.018
         pose["sleep_eye"] = 0.25 if t < 0.5 else 0.78
@@ -212,9 +177,7 @@ def make_pose(state, t):
             (np.array([0.16, 0.10, -0.32]), np.array([0.36, 0.08, -0.22]), 0.065, 0.042),
             (np.array([0.36, 0.08, -0.22]), np.array([0.44, 0.08, -0.02]), 0.042, 0.024),
         ]
-
     elif state == "stretch":
-        # Adorable classic cat bow stretch! Chest drops low forward, rump & tail arch high!
         s = math.sin(t * math.pi)
         pose["blink"] = 0.85 if 0.25 < t < 0.75 else 0.0
         pose["body_a"] = np.array([0.0, 0.36 + s * 0.24, -0.32 - s * 0.06], dtype=np.float32)
@@ -232,18 +195,15 @@ def make_pose(state, t):
             (np.array([0.0, 0.42 + s * 0.26, -0.44]), np.array([0.0, 0.72 + s * 0.28, -0.58]), 0.064, 0.044),
             (np.array([0.0, 0.72 + s * 0.28, -0.58]), np.array([0.0, 1.02 + s * 0.24, -0.44]), 0.044, 0.022),
         ]
-
     elif state == "groom":
-        # Sitting upright washing face with one paw! (cute rhythmic rub!)
         rub = (math.sin(ang * 2.0) + 1.0) * 0.5
-        pose["blink"] = 0.88  # happy squinted eyes while washing face!
+        pose["blink"] = 0.88
         pose["body_a"] = np.array([0.0, 0.25, -0.08], dtype=np.float32)
         pose["body_b"] = np.array([0.0, 0.56, 0.04], dtype=np.float32)
         pose["body_ra"] = 0.30
         pose["body_rb"] = 0.21
         pose["head_pos"] = np.array([0.05 * rub, 0.80 - 0.04 * rub, 0.15], dtype=np.float32)
         pose["legs"] = [
-            # Left paw lifted up to cheek washing face!
             (np.array([0.14, 0.48, 0.14]), np.array([0.22 - rub * 0.10, 0.68 + rub * 0.16, 0.30]), 0.088, 0.068),
             (np.array([-0.12, 0.44, 0.14]), np.array([-0.11, 0.07, 0.22]), 0.085, 0.065),
             (np.array([0.20, 0.20, -0.06]), np.array([0.21, 0.07, 0.08]), 0.12, 0.075),
@@ -253,7 +213,6 @@ def make_pose(state, t):
             (np.array([0.0, 0.09, -0.28]), np.array([0.12, 0.07, -0.60]), 0.065, 0.044),
             (np.array([0.12, 0.07, -0.60]), np.array([0.26, 0.07, -0.82]), 0.044, 0.022),
         ]
-
     return pose
 
 
@@ -285,8 +244,134 @@ def eval_scene(p, pose):
     return np.minimum(d_fur, d_eyes), d_fur, d_eyes
 
 
+def compute_albedo_3d(skin_name, p, pose):
+    """
+    True 3D procedural coat patterning in local cat space!
+    Produces realistic creamy chests, white socks, tabby stripes, Siamese points, calico patches & pink ears/nose!
+    Returns: (albedo_rgb (..., 3) in [0..255], iris_rgb (3,), iris_rim_rgb (3,))
+    """
+    hp = pose["head_pos"]
+    rel_h = p - hp  # local head coordinates: +Z forward, +Y up, +/-X sides
+    px, py, pz = p[..., 0], p[..., 1], p[..., 2]
+    hx, hy, hz = rel_h[..., 0], rel_h[..., 1], rel_h[..., 2]
+
+    # Common anatomical masks in 3D!
+    # 1. Inner pink ears (front-facing upper ear interior)
+    in_ear_y = smoothstep(0.18, 0.28, hy) * (1.0 - smoothstep(0.42, 0.50, hy))
+    in_ear_x = smoothstep(0.10, 0.15, np.abs(hx)) * (1.0 - smoothstep(0.24, 0.30, np.abs(hx)))
+    in_ear_front = smoothstep(0.01, 0.06, hz)
+    inner_ear = in_ear_y * in_ear_x * in_ear_front
+
+    # 2. Tiny cute nose at front of snout
+    nose_d = np.sqrt(hx * hx + (hy + 0.055) ** 2 + (hz - 0.34) ** 2)
+    nose_mask = 1.0 - smoothstep(0.032, 0.052, nose_d)
+
+    # 3. White socks (lower paws near ground y < 0.17)
+    paw_socks = 1.0 - smoothstep(0.12, 0.19, py)
+
+    # 4. White chest bib & muzzle
+    chest_d = np.sqrt((px / 0.18) ** 2 + ((py - 0.38) / 0.24) ** 2 + ((pz - 0.24) / 0.18) ** 2)
+    chest_bib = 1.0 - smoothstep(0.75, 1.10, chest_d)
+    muzzle_d = np.sqrt((hx / 0.15) ** 2 + ((hy + 0.09) / 0.11) ** 2 + ((hz - 0.27) / 0.14) ** 2)
+    muzzle_mask = 1.0 - smoothstep(0.75, 1.15, muzzle_d)
+
+    # 5. Tail region (behind body_a.z - 0.18)
+    tail_z = float(pose["body_a"][2]) - 0.18
+    in_tail = smoothstep(tail_z + 0.06, tail_z - 0.14, pz)
+
+    # 6. Ears region (for Siamese dark points!)
+    in_ears = smoothstep(0.14, 0.28, hy) * smoothstep(0.08, 0.16, np.abs(hx))
+
+    shape = p.shape[:-1] + (3,)
+
+    if skin_name == "black":
+        # Iconic viral Threads matte-black kitten with amber-gold eyes!
+        alb = np.broadcast_to(np.array([22.0, 22.0, 28.0], dtype=np.float32), shape).copy()
+        return alb, (238.0, 178.0, 28.0), (74.0, 48.0, 14.0)
+
+    elif skin_name == "siamese":
+        # Luxury 3D Siamese: Warm creamy-ivory body + smooth velvety chocolate-seal mask, ears, paws & tail + ice-blue eyes!
+        ivory = np.array([242.0, 232.0, 214.0], dtype=np.float32)
+        toasted = np.array([216.0, 198.0, 174.0], dtype=np.float32)
+        seal = np.array([62.0, 44.0, 36.0], dtype=np.float32)
+
+        alb = np.broadcast_to(ivory, shape).copy()
+        # Subtle warm toasted shading along upper back
+        back_toast = smoothstep(0.35, 0.58, py) * (1.0 - smoothstep(0.0, 0.22, hy))
+        alb = mix3(alb, toasted, back_toast * 0.55)
+        # Signature Siamese chocolate face mask (centered around snout & eyes!)
+        mask_d = np.sqrt((hx / 0.24) ** 2 + ((hy + 0.03) / 0.19) ** 2 + ((hz - 0.24) / 0.20) ** 2)
+        face_mask = 1.0 - smoothstep(0.62, 1.18, mask_d)
+        # Dark seal points on ears, paws, tail & face mask!
+        point_mask = np.clip(np.maximum.reduce([face_mask, in_ears * 0.95, paw_socks * 0.92, in_tail * 0.92]), 0.0, 1.0)
+        alb = mix3(alb, seal, point_mask)
+        # Soft dark-cocoa nose
+        alb = mix3(alb, np.array([42.0, 28.0, 24.0], dtype=np.float32), nose_mask * 0.85)
+        return alb, (108.0, 206.0, 255.0), (36.0, 96.0, 152.0)
+
+    elif skin_name == "orange":
+        # Classic adorable Ginger Tabby: warm honey-orange + cinnamon tabby stripes + creamy white chest/muzzle/socks + pink ears/nose!
+        ginger = np.array([236.0, 142.0, 56.0], dtype=np.float32)
+        stripe_col = np.array([186.0, 88.0, 26.0], dtype=np.float32)
+        cream = np.array([252.0, 245.0, 234.0], dtype=np.float32)
+        pink = np.array([245.0, 168.0, 180.0], dtype=np.float32)
+
+        alb = np.broadcast_to(ginger, shape).copy()
+        # Cute 3D tabby stripes along back, forehead & ringed tail!
+        body_stripes = smoothstep(0.45, 0.85, np.sin(pz * 20.0 + np.abs(px) * 4.0)) * smoothstep(0.28, 0.48, py)
+        tail_rings = smoothstep(0.35, 0.80, np.sin(pz * 26.0 + py * 14.0)) * in_tail
+        forehead_m = smoothstep(0.45, 0.85, np.cos(hx * 28.0)) * smoothstep(0.08, 0.22, hy) * smoothstep(0.05, 0.20, hz)
+        stripes = np.clip(np.maximum.reduce([body_stripes * 0.65, tail_rings * 0.85, forehead_m * 0.55]), 0.0, 1.0)
+        alb = mix3(alb, stripe_col, stripes)
+
+        # Creamy white muzzle, chest bib & 4 little white socks!
+        white_areas = np.clip(np.maximum.reduce([chest_bib, muzzle_mask, paw_socks]), 0.0, 1.0)
+        alb = mix3(alb, cream, white_areas)
+        # Soft pink inner ears & cute pink nose!
+        alb = mix3(alb, pink, inner_ear * 0.82)
+        alb = mix3(alb, np.array([242.0, 132.0, 148.0], dtype=np.float32), nose_mask)
+        return alb, (108.0, 206.0, 92.0), (36.0, 96.0, 38.0)
+
+    elif skin_name == "white":
+        # Japanese Calico-Cream Kitten: warm milky-white + cute caramel-peach & soft mocha patches + pink ears/nose + sapphire eyes!
+        milk = np.array([248.0, 243.0, 236.0], dtype=np.float32)
+        peach = np.array([234.0, 152.0, 82.0], dtype=np.float32)
+        mocha = np.array([82.0, 62.0, 56.0], dtype=np.float32)
+        pink = np.array([250.0, 174.0, 188.0], dtype=np.float32)
+
+        alb = np.broadcast_to(milk, shape).copy()
+        # Cute asymmetric calico patches: caramel patch over right ear/forehead, mocha patch over left ear & rump!
+        p1 = 1.0 - smoothstep(0.18, 0.28, np.sqrt((hx - 0.16) ** 2 + (hy - 0.24) ** 2 + (hz - 0.02) ** 2))
+        p2 = 1.0 - smoothstep(0.16, 0.26, np.sqrt((hx + 0.18) ** 2 + (hy - 0.26) ** 2 + (hz + 0.02) ** 2))
+        p3 = 1.0 - smoothstep(0.20, 0.30, np.sqrt((px + 0.14) ** 2 + (py - 0.42) ** 2 + (pz + 0.18) ** 2))
+        p4 = 1.0 - smoothstep(0.16, 0.26, np.sqrt((px - 0.12) ** 2 + (py - 0.36) ** 2 + (pz + 0.26) ** 2))
+        alb = mix3(alb, peach, np.clip(np.maximum(p1, p4), 0.0, 1.0))
+        alb = mix3(alb, mocha, np.clip(np.maximum(p2, p3), 0.0, 1.0))
+        # Cute caramel-mocha tail tip!
+        alb = mix3(alb, peach, in_tail * 0.75)
+        # Soft pastel pink inner ears & nose!
+        alb = mix3(alb, pink, inner_ear * 0.85)
+        alb = mix3(alb, np.array([244.0, 136.0, 156.0], dtype=np.float32), nose_mask)
+        return alb, (88.0, 186.0, 248.0), (28.0, 82.0, 138.0)
+
+    else:  # "gray" -> Plush British Shorthair Silver-Blue + White Chest, Muzzle & Socks + Copper Eyes!
+        silver = np.array([144.0, 154.0, 172.0], dtype=np.float32)
+        dark_slate = np.array([98.0, 108.0, 126.0], dtype=np.float32)
+        snow = np.array([246.0, 246.0, 250.0], dtype=np.float32)
+        pink = np.array([232.0, 166.0, 178.0], dtype=np.float32)
+
+        alb = np.broadcast_to(silver, shape).copy()
+        # Subtle darker plush shading on ear tips & tail tip
+        alb = mix3(alb, dark_slate, np.clip(np.maximum(in_ears * 0.55, in_tail * 0.65), 0.0, 1.0))
+        # Crisp white tuxedo chest bib, cute muzzle cheeks & 4 white mittens!
+        white_areas = np.clip(np.maximum.reduce([chest_bib, muzzle_mask * 0.92, paw_socks]), 0.0, 1.0)
+        alb = mix3(alb, snow, white_areas)
+        alb = mix3(alb, pink, inner_ear * 0.75)
+        alb = mix3(alb, np.array([224.0, 138.0, 152.0], dtype=np.float32), nose_mask)
+        return alb, (242.0, 162.0, 44.0), (98.0, 56.0, 16.0)
+
+
 def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
-    skin = SKINS[skin_name]
     pose = make_pose(state, t)
 
     elev = math.radians(24.0)
@@ -341,6 +426,7 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
         nv /= (np.linalg.norm(nv, axis=-1, keepdims=True) + 1e-8)
         n[hit] = nv
 
+    # Studio soft-box 3D lighting (makes light & patterned fur look plush like a Pixar/Nomad vinyl toy!)
     l_key = (-forward * 0.55 + up * 0.72 - right * 0.42)
     l_key /= np.linalg.norm(l_key)
     l_fill = (-forward * 0.3 + up * 0.35 + right * 0.85)
@@ -349,24 +435,28 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
 
     ndotl = np.clip(np.sum(n * l_key, axis=-1), 0.0, 1.0)
     ndotf = np.clip(np.sum(n * l_fill, axis=-1), 0.0, 1.0)
-    fresnel = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 2.8)
+    fresnel = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 2.6)
     half_v = l_key + view_dir
     half_v /= np.linalg.norm(half_v)
-    spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 28.0)
+    spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 26.0)
 
-    # For white cat, gently darken silhouette rim slightly so it stays readable on white backgrounds too!
-    rim_sign = -0.9 if skin_name == "white" else 1.0
-    fur_r = skin["base"][0] + ndotl * skin["diff"][0] + ndotf * skin["fill"][0] + rim_sign * fresnel * skin["rim"][0] + spec * skin["spec"][0]
-    fur_g = skin["base"][1] + ndotl * skin["diff"][1] + ndotf * skin["fill"][1] + rim_sign * fresnel * skin["rim"][1] + spec * skin["spec"][1]
-    fur_b = skin["base"][2] + ndotl * skin["diff"][2] + ndotf * skin["fill"][2] + rim_sign * fresnel * skin["rim"][2] + spec * skin["spec"][2]
+    alb, iris_rgb, iris_rim_rgb = compute_albedo_3d(skin_name, p_hit, pose)
 
-    # Subtle cute tabby stripe modulation for orange cat!
-    if skin_name == "orange":
-        stripe = 0.88 + 0.12 * np.sin(p_hit[..., 2] * 16.0 + p_hit[..., 1] * 6.0)
-        fur_r *= stripe
-        fur_g *= stripe
-        fur_b *= stripe
+    if skin_name == "black":
+        # Preserve exact beloved velvety black shading
+        fur_rgb = np.stack([
+            8.0 + ndotl * 24.0 + ndotf * 9.0 + fresnel * 34.0 + spec * 12.0,
+            8.0 + ndotl * 25.0 + ndotf * 10.0 + fresnel * 36.0 + spec * 12.0,
+            11.0 + ndotl * 31.0 + ndotf * 14.0 + fresnel * 44.0 + spec * 16.0,
+        ], axis=-1)
+    else:
+        # Soft plush hemisphere + key/fill shading + gentle warm ambient + subtle rim depth!
+        shade = 0.54 + ndotl * 0.42 + ndotf * 0.14
+        # Slight cool-shadow / warm-highlight tint + delicate soft contour darkening on very bright coats so white pops on white!
+        rim_term = (-fresnel * 0.18) if skin_name in ("white", "siamese") else (fresnel * 0.10)
+        fur_rgb = alb * (shade + rim_term)[..., None] + (spec * 14.0)[..., None]
 
+    # Eye shading
     hp = pose["head_pos"]
     e_l = hp + np.array([0.132, 0.01, 0.228], dtype=np.float32)
     e_r = hp + np.array([-0.132, 0.01, 0.228], dtype=np.float32)
@@ -375,23 +465,23 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
     de = np.where((np.sum(dl * dl, axis=-1) < np.sum(dr * dr, axis=-1))[..., None], dl, dr)
     eye_r2 = np.sqrt((de[..., 0] / 0.110) ** 2 + (de[..., 1] / 0.110) ** 2)
 
-    in_pupil = eye_r2 < 0.55
-    in_rim = eye_r2 > 0.90
+    in_pupil = eye_r2 < 0.54
+    in_rim = eye_r2 > 0.88
     sp_dx = (de[..., 0] + 0.032) / 0.028
     sp_dy = (de[..., 1] - 0.036) / 0.028
     in_sparkle = (sp_dx * sp_dx + sp_dy * sp_dy) < 1.0
 
-    iris_r = np.where(in_rim, skin["iris_rim"][0], skin["iris"][0] + ndotl * 20.0)
-    iris_g = np.where(in_rim, skin["iris_rim"][1], skin["iris"][1] + ndotl * 22.0)
-    iris_b = np.where(in_rim, skin["iris_rim"][2], skin["iris"][2] + ndotl * 14.0)
+    iris_r = np.where(in_rim, iris_rim_rgb[0], iris_rgb[0] + ndotl * 18.0)
+    iris_g = np.where(in_rim, iris_rim_rgb[1], iris_rgb[1] + ndotl * 18.0)
+    iris_b = np.where(in_rim, iris_rim_rgb[2], iris_rgb[2] + ndotl * 12.0)
 
-    eye_col_r = np.where(in_sparkle, 255.0, np.where(in_pupil, 18.0, iris_r))
-    eye_col_g = np.where(in_sparkle, 255.0, np.where(in_pupil, 16.0, iris_g))
-    eye_col_b = np.where(in_sparkle, 255.0, np.where(in_pupil, 22.0, iris_b))
+    eye_r = np.where(in_sparkle, 255.0, np.where(in_pupil, 18.0, iris_r))
+    eye_g = np.where(in_sparkle, 255.0, np.where(in_pupil, 16.0, iris_g))
+    eye_b = np.where(in_sparkle, 255.0, np.where(in_pupil, 22.0, iris_b))
 
-    col_r = np.where(is_eye, eye_col_r, fur_r)
-    col_g = np.where(is_eye, eye_col_g, fur_g)
-    col_b = np.where(is_eye, eye_col_b, fur_b)
+    col_r = np.where(is_eye, eye_r, fur_rgb[..., 0])
+    col_g = np.where(is_eye, eye_g, fur_rgb[..., 1])
+    col_b = np.where(is_eye, eye_b, fur_rgb[..., 2])
 
     t_floor = -ro[..., 1] / (rd[..., 1] - 1e-8)
     p_floor = ro + rd * t_floor[..., None]
@@ -428,75 +518,67 @@ def build_skin_atlas(skin_name, out_path, ex):
     FRAME_SZ = 84
     yaws12 = [i * 30 for i in range(12)]
     yaws6 = [i * 60 for i in range(6)]
-    # Rows:
-    #  0..11: walk (12x8)
-    # 12..23: pounce (12x6)
-    # 24..35: sit (12x6)
-    # 36..41: loaf (6x4)
-    # 42..53: swat (12x6)
-    # 54..59: stretch (6x6)
-    # 60..65: groom (6x6)
-    rows = 66
-    atlas = Image.new("RGBA", (8 * FRAME_SZ, rows * FRAME_SZ), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (8 * FRAME_SZ, 66 * FRAME_SZ), (0, 0, 0, 0))
     jobs = []
     for r, yaw in enumerate(yaws12):
-        for c in range(8):
-            jobs.append((skin_name, "walk", c / 8.0, yaw, 104, FRAME_SZ, r, c))
+        for c in range(8): jobs.append((skin_name, "walk", c / 8.0, yaw, 104, FRAME_SZ, r, c))
     for r, yaw in enumerate(yaws12):
-        for c in range(6):
-            jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, 104, FRAME_SZ, 12 + r, c))
+        for c in range(6): jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, 104, FRAME_SZ, 12 + r, c))
     for r, yaw in enumerate(yaws12):
-        for c in range(6):
-            jobs.append((skin_name, "sit", c / 6.0, yaw, 104, FRAME_SZ, 24 + r, c))
+        for c in range(6): jobs.append((skin_name, "sit", c / 6.0, yaw, 104, FRAME_SZ, 24 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(4):
-            jobs.append((skin_name, "loaf", c / 4.0, yaw, 104, FRAME_SZ, 36 + r, c))
+        for c in range(4): jobs.append((skin_name, "loaf", c / 4.0, yaw, 104, FRAME_SZ, 36 + r, c))
     for r, yaw in enumerate(yaws12):
-        for c in range(6):
-            jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, 104, FRAME_SZ, 42 + r, c))
+        for c in range(6): jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, 104, FRAME_SZ, 42 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(6):
-            jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, 104, FRAME_SZ, 54 + r, c))
+        for c in range(6): jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, 104, FRAME_SZ, 54 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(6):
-            jobs.append((skin_name, "groom", c / 6.0, yaw, 104, FRAME_SZ, 60 + r, c))
+        for c in range(6): jobs.append((skin_name, "groom", c / 6.0, yaw, 104, FRAME_SZ, 60 + r, c))
 
     for r, c, f in ex.map(_job, jobs, chunksize=8):
         atlas.paste(f, (c * FRAME_SZ, r * FRAME_SZ))
-
     atlas.save(out_path, optimize=True)
-    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames) in {time.time() - t0:.1f}s", flush=True)
+    print(f"Saved {os.path.basename(out_path)} in {time.time() - t0:.1f}s", flush=True)
+
+
+def render_preview():
+    audit = Image.new("RGBA", (920, 440), (246, 246, 248, 255))
+    ad = ImageDraw.Draw(audit)
+    ad.rectangle([0, 0, 920, 220], fill=(246, 246, 248, 255))
+    ad.rectangle([0, 220, 920, 440], fill=(32, 34, 42, 255))
+
+    skins = [
+        ("black",   "Black (Gold)"),
+        ("siamese", "Siamese (Ice Blue)"),
+        ("orange",  "Ginger Tabby"),
+        ("white",   "Calico Cream"),
+        ("gray",    "British Silver"),
+    ]
+    for i, (sk, label) in enumerate(skins):
+        x0 = 20 + i * 178
+        f_sit  = render_frame(sk, "sit",  0.1,  125, res=144, out_size=148)
+        f_walk = render_frame(sk, "walk", 0.25, 135, res=144, out_size=148)
+        audit.alpha_composite(f_sit,  (x0, 24))
+        ad.text((x0 + 24, 184), label, fill=(40, 40, 48, 255))
+        audit.alpha_composite(f_walk, (x0, 244))
+        ad.text((x0 + 36, 404), "Walk 3/4", fill=(220, 222, 232, 255))
+
+    out = os.path.join(OUT_DIR, "audit-5skins-v2.png")
+    audit.save(out)
+    print("Saved preview:", out, flush=True)
 
 
 def main():
+    if "--preview" in sys.argv:
+        render_preview()
+        return
     t_all = time.time()
+    render_preview()
     with ProcessPoolExecutor() as ex:
-        for skin in ("black", "white", "orange", "gray"):
+        # Render the 4 upgraded/new skins (black is already perfect, re-render all 5 for 100% consistency)
+        for skin in ("black", "siamese", "orange", "white", "gray"):
             build_skin_atlas(skin, os.path.join(OUT_DIR, f"cat3d-{skin}.png"), ex)
-
-    # Visual audit sheet for all 4 skins + Stretch & Groom poses!
-    audit = Image.new("RGBA", (960, 420), (246, 246, 248, 255))
-    ad = ImageDraw.Draw(audit)
-    ad.rectangle([0, 0, 960, 210], fill=(246, 246, 248, 255))
-    ad.rectangle([0, 210, 960, 420], fill=(32, 34, 42, 255))
-
-    top_samples = [
-        ("Black (Gold)",  render_frame("black",  "sit",     0.1, 135, res=136, out_size=130)),
-        ("White (Blue)",  render_frame("white",  "sit",     0.1, 135, res=136, out_size=130)),
-        ("Orange (Green)",render_frame("orange", "sit",     0.1, 135, res=136, out_size=130)),
-        ("Gray (Copper)", render_frame("gray",   "sit",     0.1, 135, res=136, out_size=130)),
-        ("Stretch Pose!", render_frame("black",  "stretch", 0.5, 135, res=136, out_size=130)),
-        ("Groom Pose!",   render_frame("orange", "groom",   0.25, 120, res=136, out_size=130)),
-    ]
-    for i, (label, img) in enumerate(top_samples):
-        x0 = 18 + i * 156
-        audit.alpha_composite(img, (x0, 34))
-        ad.text((x0 + 18, 174), label, fill=(40, 40, 48, 255))
-        audit.alpha_composite(img, (x0, 238))
-
-    audit_path = os.path.join(OUT_DIR, "audit-4skins.png")
-    audit.save(audit_path)
-    print(f"All 4 skins + audit sheet done in {time.time() - t_all:.1f}s!", flush=True)
+    print(f"All 5 upgraded skins done in {time.time() - t_all:.1f}s!", flush=True)
 
 
 if __name__ == "__main__":

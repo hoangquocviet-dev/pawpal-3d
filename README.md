@@ -2,15 +2,16 @@
 
 Bộ **Mèo 3D Chạy Theo Chuột** (lấy cảm hứng từ clip mèo đen 3D trên Threads) + **Bộ Con Trỏ Chuột Mèo Cute** cho Windows 10/11 — chạy mượt 40 FPS, xuyên click 100%, không hiện cửa sổ Terminal và không cần cài thêm phần mềm.
 
-![4 Giống Mèo 3D](assets/preview-4skins.png)
+![5 Giống Mèo 3D](assets/preview-4skins.png)
 
 ## ✨ Tính năng nổi bật
 
-- **4 giống mèo 3D (xoay 360° — 12 hướng, 1.632 khung hình render 3D)**:
-  - **Mèo Đen** (mắt vàng hổ phách)
-  - **Mèo Trắng** (mắt xanh ngọc)
-  - **Mèo Cam** (mắt xanh lá)
-  - **Mèo Xám Anh** (mắt vàng đồng)
+- **5 giống mèo 3D cao cấp (xoay 360° — 12 hướng, 2.040 khung hình render 3D có mảng màu thật)**:
+  - **Mèo Đen** (đen nhung lì + mắt vàng hổ phách)
+  - **Mèo Xiêm / Siamese** (kem ngà chuyển màu mặt nạ socola, tai, chân & đuôi + mắt xanh băng)
+  - **Mèo Cam Mướp** (vằn mướp cam mật ong + yếm trắng, mõm trắng, 4 tất chân trắng + mắt xanh lá)
+  - **Mèo Tam Thể Kem** (trắng sữa + mảng cam/nâu kiểu mèo Nhật, tai hồng, mũi hồng + mắt xanh biển)
+  - **Mèo Xám Anh** (xám xanh bạc + yếm trắng, 4 bàn chân trắng + mắt vàng đồng)
 - **Tương tác thông minh & tự nhiên**:
   - **Đuổi theo chuột 360°** (góc quay lưng, chính diện, nghiêng 3/4 mượt mà, chống cà giật khi nhích chuột nhẹ).
   - **Click gần**: vung chân trước đánh trọn từng phát vào chấm chuột (có xếp hàng đòn khi click liên tục).
