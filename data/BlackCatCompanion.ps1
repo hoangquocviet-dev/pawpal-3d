@@ -285,9 +285,9 @@ public class Cat3DCompanionPro : Form {
         ToolStripMenuItem skinMenu = new ToolStripMenuItem("Đổi giống mèo 3D");
         miBlack   = new ToolStripMenuItem("Mèo Đen (Mắt vàng)", null, (s, e) => LoadSkin("black"));
         miSiamese = new ToolStripMenuItem("Mèo Xiêm (Mắt xanh băng)", null, (s, e) => LoadSkin("siamese"));
-        miOrange  = new ToolStripMenuItem("Mèo Cam Mướp (Yếm & tất trắng)", null, (s, e) => LoadSkin("orange"));
-        miWhite   = new ToolStripMenuItem("Mèo Tam Thể Kem (Mắt xanh biển)", null, (s, e) => LoadSkin("white"));
-        miGray    = new ToolStripMenuItem("Mèo Xám Anh (Yếm trắng, mắt đồng)", null, (s, e) => LoadSkin("gray"));
+        miOrange  = new ToolStripMenuItem("Mèo Cam Mướp (Mắt mật ong)", null, (s, e) => LoadSkin("orange"));
+        miWhite   = new ToolStripMenuItem("Mèo Tam Thể Kem (Mắt hổ phách)", null, (s, e) => LoadSkin("white"));
+        miGray    = new ToolStripMenuItem("Mèo Xám Anh (Mắt vàng đồng)", null, (s, e) => LoadSkin("gray"));
         skinMenu.DropDownItems.AddRange(new ToolStripItem[] { miBlack, miSiamese, miOrange, miWhite, miGray });
         menu.Items.Add(skinMenu);
         UpdateSkinChecks();

@@ -330,7 +330,8 @@ def compute_albedo_3d(skin_name, p, pose):
         # Soft pink inner ears & cute pink nose!
         alb = mix3(alb, pink, inner_ear * 0.82)
         alb = mix3(alb, np.array([242.0, 132.0, 148.0], dtype=np.float32), nose_mask)
-        return alb, (108.0, 206.0, 92.0), (36.0, 96.0, 38.0)
+        # Warm honey-amber kitten eyes (natural & super cute instead of neon green!)
+        return alb, (236.0, 170.0, 42.0), (84.0, 48.0, 14.0)
 
     elif skin_name == "white":
         # Japanese Calico-Cream Kitten: warm milky-white + cute caramel-peach & soft mocha patches + pink ears/nose + sapphire eyes!
@@ -352,7 +353,8 @@ def compute_albedo_3d(skin_name, p, pose):
         # Soft pastel pink inner ears & nose!
         alb = mix3(alb, pink, inner_ear * 0.85)
         alb = mix3(alb, np.array([244.0, 136.0, 156.0], dtype=np.float32), nose_mask)
-        return alb, (88.0, 186.0, 248.0), (28.0, 82.0, 138.0)
+        # Soft warm golden-hazel eyes (super sweet & natural for Calico!)
+        return alb, (228.0, 166.0, 54.0), (82.0, 50.0, 16.0)
 
     else:  # "gray" -> Plush British Shorthair Silver-Blue + White Chest, Muzzle & Socks + Copper Eyes!
         silver = np.array([144.0, 154.0, 172.0], dtype=np.float32)
@@ -465,11 +467,12 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
     de = np.where((np.sum(dl * dl, axis=-1) < np.sum(dr * dr, axis=-1))[..., None], dl, dr)
     eye_r2 = np.sqrt((de[..., 0] / 0.110) ** 2 + (de[..., 1] / 0.110) ** 2)
 
-    in_pupil = eye_r2 < 0.54
-    in_rim = eye_r2 > 0.88
-    sp_dx = (de[..., 0] + 0.032) / 0.028
-    sp_dy = (de[..., 1] - 0.036) / 0.028
-    in_sparkle = (sp_dx * sp_dx + sp_dy * sp_dy) < 1.0
+    in_pupil = eye_r2 < 0.60
+    in_rim = eye_r2 > 0.87
+    # Main crisp top-left sparkle + tiny secondary bottom-right sparkle for soulful kitten eyes!
+    sp1 = ((de[..., 0] + 0.032) / 0.029) ** 2 + ((de[..., 1] - 0.036) / 0.029) ** 2
+    sp2 = ((de[..., 0] - 0.030) / 0.015) ** 2 + ((de[..., 1] + 0.032) / 0.015) ** 2
+    in_sparkle = (sp1 < 1.0) | (sp2 < 1.0)
 
     iris_r = np.where(in_rim, iris_rim_rgb[0], iris_rgb[0] + ndotl * 18.0)
     iris_g = np.where(in_rim, iris_rim_rgb[1], iris_rgb[1] + ndotl * 18.0)

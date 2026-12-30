@@ -9,8 +9,8 @@ Bộ **Mèo 3D Chạy Theo Chuột** (lấy cảm hứng từ clip mèo đen 3D 
 - **5 giống mèo 3D cao cấp (xoay 360° — 12 hướng, 2.040 khung hình render 3D có mảng màu thật)**:
   - **Mèo Đen** (đen nhung lì + mắt vàng hổ phách)
   - **Mèo Xiêm / Siamese** (kem ngà chuyển màu mặt nạ socola, tai, chân & đuôi + mắt xanh băng)
-  - **Mèo Cam Mướp** (vằn mướp cam mật ong + yếm trắng, mõm trắng, 4 tất chân trắng + mắt xanh lá)
-  - **Mèo Tam Thể Kem** (trắng sữa + mảng cam/nâu kiểu mèo Nhật, tai hồng, mũi hồng + mắt xanh biển)
+  - **Mèo Cam Mướp** (vằn mướp cam mật ong + yếm trắng, mõm trắng, 4 tất chân trắng + mắt mật ong)
+  - **Mèo Tam Thể Kem** (trắng sữa + mảng cam/nâu kiểu mèo Nhật, tai hồng, mũi hồng + mắt hổ phách)
   - **Mèo Xám Anh** (xám xanh bạc + yếm trắng, 4 bàn chân trắng + mắt vàng đồng)
 - **Tương tác thông minh & tự nhiên**:
   - **Đuổi theo chuột 360°** (góc quay lưng, chính diện, nghiêng 3/4 mượt mà, chống cà giật khi nhích chuột nhẹ).
