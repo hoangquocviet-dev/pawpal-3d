@@ -123,6 +123,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var focusMenuItem: NSMenuItem?
 
     var catX: CGFloat = 400, catY: CGFloat = 400, catYaw: CGFloat = 45
+    var velX: CGFloat = 0, velY: CGFloat = 0
+    var circleChaseEnergy: CGFloat = 0
+    var lastTickTime: CFTimeInterval = CACurrentMediaTime()
     var animFrame: CGFloat = 0, idleSec: CGFloat = 0
     var pounceProgress: CGFloat = 0, pounceCooldown: CGFloat = 0
     var swatProgress: CGFloat = 0, queuedSwat = false
@@ -316,7 +319,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func onTick() {
-        let dt: CGFloat = 0.016
+        let now = CACurrentMediaTime()
+        let dt = CGFloat(min(0.05, max(0.004, now - lastTickTime)))
+        lastTickTime = now
         if pounceCooldown > 0 { pounceCooldown = max(0, pounceCooldown - dt) }
         if petCooldown > 0 { petCooldown = max(0, petCooldown - dt) }
         petView.fxClock += dt
@@ -355,16 +360,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let sy = vf.minY + displaySize * 0.24
             let sdx = sx - catX, sdy = sy - catY, sdist = hypot(sdx, sdy)
             if state == .goSleepCorner {
-                if sdist <= 8 { catX = sx; catY = sy; catYaw = 60; state = .cornerSleep; animFrame = 0 }
+                if sdist <= 8 { catX = sx; catY = sy; velX = 0; velY = 0; catYaw = 60; state = .cornerSleep; animFrame = 0 }
                 else {
                     facePoint(sdx, -sdy, instant: false)
-                    let sp = min(18, max(5.5, sdist * 0.14))
-                    catX += (sdx / sdist) * sp; catY += (sdy / sdist) * sp
-                    animFrame = (animFrame + dt * 13).truncatingRemainder(dividingBy: 8)
+                    let sp = min(360, max(140, sdist * 2.8))
+                    let blend = 1.0 - exp(-dt * 8.5)
+                    velX += ((sdx / sdist) * sp - velX) * blend
+                    velY += ((sdy / sdist) * sp - velY) * blend
+                    catX += velX * dt; catY += velY * dt
+                    let curSp = hypot(velX, velY)
+                    animFrame = (animFrame + dt * (6.5 + curSp * 0.024)).truncatingRemainder(dividingBy: 8)
                 }
             } else {
+                velX = 0; velY = 0
                 state = .cornerSleep
-                animFrame = (animFrame + dt * 1.2).truncatingRemainder(dividingBy: 4)
+                animFrame = (animFrame + dt * 2.0).truncatingRemainder(dividingBy: 4)
             }
             renderFrame()
             return
@@ -391,7 +401,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if state != .dizzy { state = .scrollRoll; rollTimer = 0.65 }
         }
 
-        let startWalk: CGFloat = 58, stopWalk: CGFloat = 28
+        let startWalk: CGFloat = 42, stopWalk: CGFloat = 22
+        if dist > stopWalk + 2 && cursorMoved > 1.8 {
+            circleChaseEnergy = min(60, circleChaseEnergy + cursorMoved)
+        } else {
+            circleChaseEnergy = max(0, circleChaseEnergy - dt * 55)
+        }
 
         if pendingClick {
             pendingClick = false
@@ -426,36 +441,54 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case .pounce:
             facePoint(pounceDirX, -pounceDirY, instant: false)
-            pounceProgress += dt * 3.0
-            let sp = sin(min(1, pounceProgress) * .pi) * 16.5
-            if dist > stopWalk { catX += pounceDirX * sp; catY += pounceDirY * sp }
-            if pounceProgress >= 1 { state = dist > stopWalk + 12 ? .walk : .sit; animFrame = 0 }
+            pounceProgress += dt * 2.6
+            let sp = sin(min(1, pounceProgress) * .pi) * 460
+            if dist > stopWalk {
+                velX = pounceDirX * sp; velY = pounceDirY * sp
+                catX += velX * dt; catY += velY * dt
+            } else { velX *= 0.8; velY *= 0.8 }
+            if pounceProgress >= 1 { state = dist > stopWalk + 8 ? .walk : .sit; animFrame = 0 }
         case .stretch:
+            velX = 0; velY = 0
             actionProgress += dt * 0.65
             if actionProgress >= 1 { state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 10...19) }
         case .groom:
+            velX = 0; velY = 0
             actionProgress += dt * 0.48
             if actionProgress >= 1 { state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 10...19) }
         case .roam:
             let rdx = roamTargetX - catX, rdy = roamTargetY - catY, rdist = hypot(rdx, rdy)
-            if rdist <= 6 { state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 11...20); animFrame = 0 }
+            if rdist <= 6 { velX = 0; velY = 0; state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 11...20); animFrame = 0 }
             else {
                 facePoint(rdx, -rdy, instant: false)
-                let sp = min(4.8, max(2.2, rdist * 0.1))
-                catX += (rdx / rdist) * sp; catY += (rdy / rdist) * sp
-                animFrame = (animFrame + dt * 9.5).truncatingRemainder(dividingBy: 8)
+                let sp = min(155, max(70, rdist * 1.9))
+                let blend = 1.0 - exp(-dt * 7.5)
+                velX += ((rdx / rdist) * sp - velX) * blend
+                velY += ((rdy / rdist) * sp - velY) * blend
+                catX += velX * dt; catY += velY * dt
+                let curSp = hypot(velX, velY)
+                animFrame = (animFrame + dt * (5.5 + curSp * 0.024)).truncatingRemainder(dividingBy: 8)
             }
         case .walk:
-            if dist <= stopWalk { state = .sit; idleSec = 0; animFrame = 0 }
-            else {
+            if dist <= stopWalk && circleChaseEnergy < 18 { state = .sit; idleSec = 0; animFrame = 0 }
+            else if dist > 4 {
                 facePoint(dx, dyDown, instant: false)
-                let sp = min(21, max(6.5, (dist - stopWalk) * 0.19))
-                catX += (dx / dist) * sp; catY += (dyUp / dist) * sp
-                animFrame = (animFrame + dt * (11 + sp * 0.45)).truncatingRemainder(dividingBy: 8)
+                var sp = min(360, max(105, (dist - stopWalk) * 3.1))
+                if dist <= stopWalk { sp = 85 }
+                let blend = 1.0 - exp(-dt * 8.5)
+                velX += ((dx / dist) * sp - velX) * blend
+                velY += ((dyUp / dist) * sp - velY) * blend
+                catX += velX * dt; catY += velY * dt
+                let curSp = hypot(velX, velY)
+                animFrame = (animFrame + dt * (6.2 + curSp * 0.023)).truncatingRemainder(dividingBy: 8)
             }
         case .sit, .loaf:
-            if dist > startWalk {
-                if dist > 190 && pounceCooldown <= 0 {
+            let damp = exp(-dt * 12.0)
+            velX *= damp; velY *= damp
+            catX += velX * dt; catY += velY * dt
+            let shouldChase = (dist > startWalk) || (dist > stopWalk + 4 && circleChaseEnergy >= 20)
+            if shouldChase {
+                if dist > 220 && pounceCooldown <= 0 {
                     state = .pounce; pounceProgress = 0; pounceCooldown = 1.4
                     pounceDirX = dx / max(1, dist); pounceDirY = dyUp / max(1, dist)
                 } else { state = .walk; idleSec = 0; idleActionTimer = CGFloat.random(in: 10...18) }
@@ -463,7 +496,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 if dist > 10 {
                     var tYaw = atan2(dyDown, -dx) * 180.0 / .pi
                     if tYaw < 0 { tYaw += 360 }
-                    if abs(angleDiff(catYaw, tYaw)) > 12 { catYaw = smoothTurn(catYaw, tYaw, 0.08, 2.4) }
+                    if abs(angleDiff(catYaw, tYaw)) > 10 { catYaw = smoothTurn(catYaw, tYaw, 0.09, 2.6) }
                 }
                 if cursorMoved > 3 { idleSec = 0; if state == .loaf { state = .sit } }
                 else { idleSec += dt; idleActionTimer -= dt }
@@ -479,10 +512,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 } else if idleSec > 7 {
                     if state != .loaf { state = .loaf; animFrame = 0 }
-                    animFrame = (animFrame + dt * 1.4).truncatingRemainder(dividingBy: 4)
+                    animFrame = (animFrame + dt * 2.4).truncatingRemainder(dividingBy: 4)
                 } else {
                     if state != .sit { state = .sit; animFrame = 0 }
-                    animFrame = (animFrame + dt * 2.2).truncatingRemainder(dividingBy: 6)
+                    animFrame = (animFrame + dt * 5.2).truncatingRemainder(dividingBy: 6)
                 }
             }
         default: break

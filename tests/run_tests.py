@@ -72,7 +72,7 @@ def test_pet_atlases():
             ok &= fail(f"Missing required pet atlas: data/cat3d-{req}.png")
 
     if ok:
-        print(f"[PASS] Pet atlases ({len(atlas_files)} pets x 78 rows @ {EXPECTED_CELL}px, all 9 states verified)")
+        print(f"[PASS] Pet atlases ({len(atlas_files)} pets x {EXPECTED_ROWS} rows @ {EXPECTED_CELL}px, all 9 states verified)")
     return ok
 
 

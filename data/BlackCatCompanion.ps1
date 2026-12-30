@@ -104,6 +104,12 @@ public class Cat3DCompanionPro : Form {
     private ToolStripMenuItem miToyDot, miToyLaser, miToyFish, miToyYarn, miToyDefault;
 
     private float catX, catY, catYaw = 45.0f;
+    private float velX = 0.0f, velY = 0.0f;
+    private float circleChaseEnergy = 0.0f;
+    private Stopwatch frameWatch = new Stopwatch();
+    private Bitmap frameBuf = null;
+    private Graphics frameGfx = null;
+    private int frameBufSize = 0;
     private float animFrame = 0.0f, idleSec = 0.0f;
     private float pounceProgress = 0.0f, pounceCooldown = 0.0f;
     private float swatProgress = 0.0f;
@@ -182,6 +188,7 @@ public class Cat3DCompanionPro : Form {
         timer = new Timer();
         timer.Interval = 16; // 60 FPS silky-smooth!
         timer.Tick += OnTick;
+        frameWatch.Start();
         timer.Start();
     }
 
@@ -410,6 +417,8 @@ public class Cat3DCompanionPro : Form {
         if (mouseHook != IntPtr.Zero) { UnhookWindowsHookEx(mouseHook); mouseHook = IntPtr.Zero; }
         UnregisterHotKey(this.Handle, HOTKEY_ID);
         if (tray != null) { tray.Visible = false; tray.Dispose(); }
+        if (frameGfx != null) { frameGfx.Dispose(); frameGfx = null; }
+        if (frameBuf != null) { frameBuf.Dispose(); frameBuf = null; }
         if (atlas != null) atlas.Dispose();
         base.OnFormClosed(e);
     }
@@ -455,7 +464,10 @@ public class Cat3DCompanionPro : Form {
     }
 
     private void OnTick(object sender, EventArgs e) {
-        float dt = 0.016f;
+        float dt = (float)frameWatch.Elapsed.TotalSeconds;
+        frameWatch.Restart();
+        if (dt < 0.004f) dt = 0.004f;
+        if (dt > 0.050f) dt = 0.050f;
         if (pounceCooldown > 0) pounceCooldown = Math.Max(0, pounceCooldown - dt);
         if (petCooldown > 0) petCooldown = Math.Max(0, petCooldown - dt);
         fxClock += dt;
@@ -503,13 +515,18 @@ public class Cat3DCompanionPro : Form {
                     state = CatState.CornerSleep; animFrame = 0.0f;
                 } else {
                     FacePoint(sdx, sdy, false);
-                    float sp = Math.Min(18.0f, Math.Max(5.5f, sdist * 0.14f));
-                    catX += (sdx / sdist) * sp; catY += (sdy / sdist) * sp;
-                    animFrame = (animFrame + dt * 13.0f) % 8.0f;
+                    float sp = Math.Min(360.0f, Math.Max(140.0f, sdist * 2.8f));
+                    float blend = 1.0f - (float)Math.Exp(-dt * 8.5f);
+                    velX += ((sdx / sdist) * sp - velX) * blend;
+                    velY += ((sdy / sdist) * sp - velY) * blend;
+                    catX += velX * dt; catY += velY * dt;
+                    float curSp = (float)Math.Sqrt(velX * velX + velY * velY);
+                    animFrame = (animFrame + dt * (6.5f + curSp * 0.024f)) % 8.0f;
                 }
             } else {
+                velX = 0.0f; velY = 0.0f;
                 state = CatState.CornerSleep;
-                animFrame = (animFrame + dt * 1.2f) % 4.0f;
+                animFrame = (animFrame + dt * 2.0f) % 4.0f;
             }
             RenderFromAtlas();
             return;
@@ -547,8 +564,15 @@ public class Cat3DCompanionPro : Form {
             }
         }
 
-        const float START_WALK_DIST = 58.0f;
-        const float STOP_WALK_DIST  = 28.0f;
+        const float START_WALK_DIST = 42.0f;
+        const float STOP_WALK_DIST  = 22.0f;
+
+        // Track active cursor motion around the cat so circling the mouse makes it get up & follow!
+        if (dist > STOP_WALK_DIST + 2.0f && cursorMoved > 1.8f) {
+            circleChaseEnergy = Math.Min(60.0f, circleChaseEnergy + cursorMoved);
+        } else {
+            circleChaseEnergy = Math.Max(0.0f, circleChaseEnergy - dt * 55.0f);
+        }
 
         bool leftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
         if (leftDown && !wasLeftDown && state != CatState.Dizzy) {
@@ -589,45 +613,69 @@ public class Cat3DCompanionPro : Form {
             }
         } else if (state == CatState.Pounce) {
             FacePoint(pounceDirX, pounceDirY, false);
-            pounceProgress += dt * 3.0f;
-            float leapSpeed = (float)Math.Sin(Math.Min(1.0f, pounceProgress) * Math.PI) * 16.5f;
-            if (dist > STOP_WALK_DIST) { catX += pounceDirX * leapSpeed; catY += pounceDirY * leapSpeed; }
-            if (pounceProgress >= 1.0f) { state = dist > STOP_WALK_DIST + 12.0f ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
+            pounceProgress += dt * 2.6f;
+            float leapSpeed = (float)Math.Sin(Math.Min(1.0f, pounceProgress) * Math.PI) * 460.0f;
+            if (dist > STOP_WALK_DIST) {
+                velX = pounceDirX * leapSpeed; velY = pounceDirY * leapSpeed;
+                catX += velX * dt; catY += velY * dt;
+            } else {
+                velX *= 0.8f; velY *= 0.8f;
+            }
+            if (pounceProgress >= 1.0f) { state = dist > STOP_WALK_DIST + 8.0f ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
         } else if (state == CatState.Stretch) {
+            velX = 0.0f; velY = 0.0f;
             actionProgress += dt * 0.65f;
             if (actionProgress >= 1.0f) { state = CatState.Sit; idleSec = 0.0f; idleActionTimer = 10.0f + (float)rng.NextDouble() * 9.0f; }
         } else if (state == CatState.Groom) {
+            velX = 0.0f; velY = 0.0f;
             actionProgress += dt * 0.48f;
             if (actionProgress >= 1.0f) { state = CatState.Sit; idleSec = 0.0f; idleActionTimer = 10.0f + (float)rng.NextDouble() * 9.0f; }
         } else if (state == CatState.Roam) {
             float rdx = roamTargetX - catX, rdy = roamTargetY - catY;
             float rdist = (float)Math.Sqrt(rdx * rdx + rdy * rdy);
             if (rdist <= 6.0f) {
+                velX = 0.0f; velY = 0.0f;
                 state = CatState.Sit; idleSec = 0.0f; idleActionTimer = 11.0f + (float)rng.NextDouble() * 9.0f; animFrame = 0.0f;
             } else {
                 FacePoint(rdx, rdy, false);
-                float rspeed = Math.Min(4.8f, Math.Max(2.2f, rdist * 0.10f));
-                catX += (rdx / rdist) * rspeed; catY += (rdy / rdist) * rspeed;
-                animFrame = (animFrame + dt * 9.5f) % 8.0f;
+                float rspeed = Math.Min(155.0f, Math.Max(70.0f, rdist * 1.9f));
+                float blend = 1.0f - (float)Math.Exp(-dt * 7.5f);
+                velX += ((rdx / rdist) * rspeed - velX) * blend;
+                velY += ((rdy / rdist) * rspeed - velY) * blend;
+                catX += velX * dt; catY += velY * dt;
+                float curSp = (float)Math.Sqrt(velX * velX + velY * velY);
+                animFrame = (animFrame + dt * (5.5f + curSp * 0.024f)) % 8.0f;
             }
         } else if (state == CatState.Walk) {
-            if (dist <= STOP_WALK_DIST) {
+            if (dist <= STOP_WALK_DIST && circleChaseEnergy < 18.0f) {
                 state = CatState.Sit; idleSec = 0.0f; animFrame = 0.0f;
-            } else {
+            } else if (dist > 4.0f) {
                 FacePoint(dx, dy, false);
-                float speed = Math.Min(21.0f, Math.Max(6.5f, (dist - STOP_WALK_DIST) * 0.19f));
-                catX += (dx / dist) * speed; catY += (dy / dist) * speed;
-                animFrame = (animFrame + dt * (11.0f + speed * 0.45f)) % 8.0f;
+                // Silky damped velocity in px/sec: gentle trot up close, smooth run when far!
+                float targetSpeed = Math.Min(360.0f, Math.Max(105.0f, (dist - STOP_WALK_DIST) * 3.1f));
+                if (dist <= STOP_WALK_DIST) targetSpeed = 85.0f;
+                float blend = 1.0f - (float)Math.Exp(-dt * 8.5f);
+                velX += ((dx / dist) * targetSpeed - velX) * blend;
+                velY += ((dy / dist) * targetSpeed - velY) * blend;
+                catX += velX * dt; catY += velY * dt;
+                float curSp = (float)Math.Sqrt(velX * velX + velY * velY);
+                animFrame = (animFrame + dt * (6.2f + curSp * 0.023f)) % 8.0f;
             }
         } else {
-            if (dist > START_WALK_DIST) {
-                if (dist > 190.0f && pounceCooldown <= 0) StartPounce(dx, dy, dist);
+            // Smoothly damp any leftover velocity when sitting/loafing
+            float damp = (float)Math.Exp(-dt * 12.0f);
+            velX *= damp; velY *= damp;
+            catX += velX * dt; catY += velY * dt;
+
+            bool shouldChase = (dist > START_WALK_DIST) || (dist > STOP_WALK_DIST + 4.0f && circleChaseEnergy >= 20.0f);
+            if (shouldChase) {
+                if (dist > 220.0f && pounceCooldown <= 0) StartPounce(dx, dy, dist);
                 else { state = CatState.Walk; idleSec = 0.0f; idleActionTimer = 10.0f + (float)rng.NextDouble() * 8.0f; }
             } else {
                 if (dist > 10.0f) {
                     float tYaw = (float)(Math.Atan2(dy, -dx) * 180.0 / Math.PI);
                     if (tYaw < 0) tYaw += 360.0f;
-                    if (Math.Abs(AngleDiff(catYaw, tYaw)) > 12.0f) catYaw = SmoothTurn(catYaw, tYaw, 0.08f, 2.4f);
+                    if (Math.Abs(AngleDiff(catYaw, tYaw)) > 10.0f) catYaw = SmoothTurn(catYaw, tYaw, 0.09f, 2.6f);
                 }
                 if (cursorMoved > 3.0f) { idleSec = 0.0f; if (state == CatState.Loaf) state = CatState.Sit; }
                 else { idleSec += dt; idleActionTimer -= dt; }
@@ -645,10 +693,10 @@ public class Cat3DCompanionPro : Form {
                     }
                 } else if (idleSec > 7.0f) {
                     if (state != CatState.Loaf) { state = CatState.Loaf; animFrame = 0.0f; }
-                    animFrame = (animFrame + dt * 1.4f) % 4.0f;
+                    animFrame = (animFrame + dt * 2.4f) % 4.0f;
                 } else {
                     if (state != CatState.Sit) { state = CatState.Sit; animFrame = 0.0f; }
-                    animFrame = (animFrame + dt * 2.2f) % 6.0f;
+                    animFrame = (animFrame + dt * 5.2f) % 6.0f;
                 }
             }
         }
@@ -709,41 +757,46 @@ public class Cat3DCompanionPro : Form {
 
         int sz = displaySize;
         int bmpW = sz, bmpH = sz + HEADROOM;
-        using (Bitmap frame = new Bitmap(bmpW, bmpH, PixelFormat.Format32bppPArgb))
-        using (Graphics g = Graphics.FromImage(frame)) {
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-
-            g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
-
-            if (state == CatState.CornerSleep) {
-                float zOff = (fxClock * 12.0f) % 24.0f;
-                int zAlpha = (int)(210 * (1.0f - zOff / 24.0f));
-                using (Font f = new Font("Segoe UI", 10.0f, FontStyle.Bold))
-                using (SolidBrush zb = new SolidBrush(Color.FromArgb(Math.Max(0, zAlpha), 130, 140, 185))) {
-                    g.DrawString("z", f, zb, sz * 0.62f, HEADROOM + sz * 0.12f - zOff);
-                }
-            }
-
-            // Orbiting golden dizzy stars above head when shaken!
-            if (state == CatState.Dizzy) {
-                for (int s = 0; s < 3; s++) {
-                    double a = fxClock * 6.5 + s * (Math.PI * 2.0 / 3.0);
-                    float sx = sz * 0.5f + (float)Math.Cos(a) * (sz * 0.24f);
-                    float sy = HEADROOM + sz * 0.18f + (float)Math.Sin(a) * 7.0f;
-                    DrawStar(g, sx, sy, 7.5f);
-                }
-            }
-
-            foreach (var h in hearts) {
-                float t = h.life / h.maxLife;
-                int alpha = (int)(245 * (1.0f - t * t));
-                DrawHeart(g, sz * 0.5f + h.x, HEADROOM + sz * 0.22f + h.y, 13.0f * h.scale, Math.Max(0, Math.Min(255, alpha)));
-            }
-
-            PushLayeredBitmap(frame, (int)(catX - sz * 0.5f), (int)(catY - sz * 0.62f) - HEADROOM);
+        if (frameBuf == null || frameBufSize != sz) {
+            if (frameGfx != null) frameGfx.Dispose();
+            if (frameBuf != null) frameBuf.Dispose();
+            frameBuf = new Bitmap(bmpW, bmpH, PixelFormat.Format32bppPArgb);
+            frameGfx = Graphics.FromImage(frameBuf);
+            frameGfx.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            frameGfx.SmoothingMode = SmoothingMode.AntiAlias;
+            frameBufSize = sz;
         }
+        Graphics g = frameGfx;
+        g.Clear(Color.Transparent);
+
+        g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+
+        if (state == CatState.CornerSleep) {
+            float zOff = (fxClock * 12.0f) % 24.0f;
+            int zAlpha = (int)(210 * (1.0f - zOff / 24.0f));
+            using (Font f = new Font("Segoe UI", 10.0f, FontStyle.Bold))
+            using (SolidBrush zb = new SolidBrush(Color.FromArgb(Math.Max(0, zAlpha), 130, 140, 185))) {
+                g.DrawString("z", f, zb, sz * 0.62f, HEADROOM + sz * 0.12f - zOff);
+            }
+        }
+
+        // Orbiting golden dizzy stars above head when shaken!
+        if (state == CatState.Dizzy) {
+            for (int s = 0; s < 3; s++) {
+                double a = fxClock * 6.5 + s * (Math.PI * 2.0 / 3.0);
+                float sx = sz * 0.5f + (float)Math.Cos(a) * (sz * 0.24f);
+                float sy = HEADROOM + sz * 0.18f + (float)Math.Sin(a) * 7.0f;
+                DrawStar(g, sx, sy, 7.5f);
+            }
+        }
+
+        foreach (var h in hearts) {
+            float t = h.life / h.maxLife;
+            int alpha = (int)(245 * (1.0f - t * t));
+            DrawHeart(g, sz * 0.5f + h.x, HEADROOM + sz * 0.22f + h.y, 13.0f * h.scale, Math.Max(0, Math.Min(255, alpha)));
+        }
+
+        PushLayeredBitmap(frameBuf, (int)Math.Round(catX - sz * 0.5f), (int)Math.Round(catY - sz * 0.62f) - HEADROOM);
     }
 
     private void PushLayeredBitmap(Bitmap bitmap, int left, int top) {

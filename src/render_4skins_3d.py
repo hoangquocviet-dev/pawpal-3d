@@ -96,22 +96,24 @@ def make_pose(state, t, pet="black"):
             (np.array([0.14, 0.31 + bounce, -0.24]), np.array([0.15, 0.07 + c2 * 0.09, -0.26 + s2 * 0.16]), 0.105, 0.068),
             (np.array([-0.14, 0.31 + bounce, -0.24]), np.array([-0.15, 0.07 + c1 * 0.09, -0.26 + s1 * 0.16]), 0.105, 0.068),
         ]
-        sway = math.sin(ang) * 0.10
+        sway1 = math.sin(ang) * 0.22
+        sway2 = math.sin(ang - 0.75) * 0.36
+        sway3 = math.sin(ang - 1.35) * 0.44
         if pet == "shiba":
-            # Cute curled Shiba tail over back!
+            # Cute curled Shiba tail wagging happily over back!
             pose["tail"] = [
-                (np.array([0.0, 0.46 + bounce, -0.44]), np.array([sway * 0.4, 0.72 + bounce, -0.52]), 0.085, 0.072),
-                (np.array([sway * 0.4, 0.72 + bounce, -0.52]), np.array([sway * 0.6, 0.78 + bounce, -0.28]), 0.072, 0.055),
+                (np.array([0.0, 0.46 + bounce, -0.44]), np.array([sway1 * 0.55, 0.72 + bounce, -0.52]), 0.085, 0.072),
+                (np.array([sway1 * 0.55, 0.72 + bounce, -0.52]), np.array([sway2 * 0.85, 0.78 + bounce, -0.28]), 0.072, 0.055),
             ]
         elif pet in ("panda", "capybara"):
             # Cute tiny nub tail (panda) / almost none (capybara)
             if pet == "panda":
-                pose["tail"] = [(np.array([0.0, 0.34 + bounce, -0.54]), np.array([0.0, 0.36 + bounce, -0.60]), 0.085, 0.075)]
+                pose["tail"] = [(np.array([0.0, 0.34 + bounce, -0.54]), np.array([sway1 * 0.20, 0.36 + bounce, -0.60]), 0.085, 0.075)]
         else:
             pose["tail"] = [
-                (np.array([0.0, 0.44 + bounce, -0.46]), np.array([sway * 0.3, 0.66 + bounce, -0.60]), 0.068, 0.052),
-                (np.array([sway * 0.3, 0.66 + bounce, -0.60]), np.array([sway * 0.85, 0.94 + bounce, -0.56]), 0.052, 0.038),
-                (np.array([sway * 0.85, 0.94 + bounce, -0.56]), np.array([sway * 1.15, 1.12 + bounce, -0.46]), 0.038, 0.022),
+                (np.array([0.0, 0.44 + bounce, -0.46]), np.array([sway1 * 0.45, 0.68 + bounce, -0.60]), 0.068, 0.052),
+                (np.array([sway1 * 0.45, 0.68 + bounce, -0.60]), np.array([sway2 * 0.90, 0.96 + bounce, -0.56]), 0.052, 0.038),
+                (np.array([sway2 * 0.90, 0.96 + bounce, -0.56]), np.array([sway3 * 1.10, 1.14 + bounce, -0.45]), 0.038, 0.022),
             ]
     elif state == "pounce":
         arc = math.sin(t * math.pi)
@@ -135,7 +137,8 @@ def make_pose(state, t, pet="black"):
             ]
     elif state == "sit":
         breath = math.sin(ang) * 0.015
-        sway = math.sin(ang) * 0.12
+        sway1 = math.sin(ang) * 0.24
+        sway2 = math.sin(ang - 0.85) * 0.44
         pose["blink"] = 1.0 if 0.78 <= t <= 0.92 else 0.0
         pose["body_a"] = np.array([0.0, 0.25, -0.08], dtype=np.float32)
         pose["body_b"] = np.array([0.0, 0.56 + breath, 0.04], dtype=np.float32)
@@ -150,15 +153,16 @@ def make_pose(state, t, pet="black"):
         ]
         if pet == "shiba":
             pose["tail"] = [
-                (np.array([0.0, 0.20, -0.34]), np.array([sway * 0.3, 0.42, -0.44]), 0.082, 0.068),
-                (np.array([sway * 0.3, 0.42, -0.44]), np.array([sway * 0.5, 0.48, -0.26]), 0.068, 0.052),
+                (np.array([0.0, 0.20, -0.34]), np.array([sway1 * 0.55, 0.44, -0.44]), 0.082, 0.068),
+                (np.array([sway1 * 0.55, 0.44, -0.44]), np.array([sway2 * 0.72, 0.52, -0.26]), 0.068, 0.052),
             ]
         elif pet == "panda":
-            pose["tail"] = [(np.array([0.0, 0.16, -0.38]), np.array([0.0, 0.18, -0.44]), 0.085, 0.075)]
+            pose["tail"] = [(np.array([0.0, 0.16, -0.38]), np.array([sway1 * 0.18, 0.18, -0.44]), 0.085, 0.075)]
         elif pet != "capybara":
+            # Expressive curved-up tail with lively S-wave wagging!
             pose["tail"] = [
-                (np.array([0.0, 0.09, -0.28]), np.array([sway * 0.5, 0.07, -0.62]), 0.065, 0.044),
-                (np.array([sway * 0.5, 0.07, -0.62]), np.array([sway * 1.35, 0.07, -0.94]), 0.044, 0.022),
+                (np.array([0.0, 0.14, -0.28]), np.array([sway1 * 0.55, 0.30, -0.58]), 0.066, 0.048),
+                (np.array([sway1 * 0.55, 0.30, -0.58]), np.array([sway2 * 0.95, 0.56 + abs(sway1) * 0.18, -0.72]), 0.048, 0.025),
             ]
     elif state == "swat":
         if t < 0.32:
@@ -198,9 +202,10 @@ def make_pose(state, t, pet="black"):
         pose["head_pos"] = np.array([0.0, 0.36 + breath, 0.30], dtype=np.float32)
         pose["ear_tilt"] = 0.10
         if pet not in ("panda", "capybara"):
+            tip_wag = math.sin(ang) * 0.14
             pose["tail"] = [
-                (np.array([0.16, 0.10, -0.32]), np.array([0.36, 0.08, -0.22]), 0.065, 0.042),
-                (np.array([0.36, 0.08, -0.22]), np.array([0.44, 0.08, -0.02]), 0.042, 0.024),
+                (np.array([0.16, 0.10, -0.32]), np.array([0.36 + tip_wag * 0.3, 0.09, -0.22]), 0.065, 0.042),
+                (np.array([0.36 + tip_wag * 0.3, 0.09, -0.22]), np.array([0.44 + tip_wag, 0.11 + abs(tip_wag) * 0.25, -0.02 + tip_wag * 0.4]), 0.042, 0.024),
             ]
     elif state == "stretch":
         s = math.sin(t * math.pi)
@@ -236,9 +241,10 @@ def make_pose(state, t, pet="black"):
             (np.array([-0.20, 0.20, -0.06]), np.array([-0.21, 0.07, 0.08]), 0.12, 0.075),
         ]
         if pet not in ("panda", "capybara"):
+            g_wag = math.sin(ang) * 0.18
             pose["tail"] = [
-                (np.array([0.0, 0.09, -0.28]), np.array([0.12, 0.07, -0.60]), 0.065, 0.044),
-                (np.array([0.12, 0.07, -0.60]), np.array([0.26, 0.07, -0.82]), 0.044, 0.022),
+                (np.array([0.0, 0.12, -0.28]), np.array([0.12 + g_wag * 0.4, 0.22, -0.58]), 0.065, 0.044),
+                (np.array([0.12 + g_wag * 0.4, 0.22, -0.58]), np.array([0.26 + g_wag, 0.38, -0.76]), 0.044, 0.022),
             ]
     elif state == "roll":
         # Curled into an adorable ball & somersaulting forward when scrolling!
