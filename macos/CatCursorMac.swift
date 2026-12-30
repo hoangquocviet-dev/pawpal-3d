@@ -1,0 +1,519 @@
+import Cocoa
+import CoreGraphics
+
+// Cute 3D Pet Desktop Companion for macOS 13+ (Native Swift + AppKit)
+// Shares the exact same 8 3D sprite atlases (data/cat3d-*.png) as Windows!
+
+struct HeartParticle {
+    var x: CGFloat
+    var y: CGFloat
+    var vx: CGFloat
+    var vy: CGFloat
+    var life: CGFloat
+    var maxLife: CGFloat
+    var scale: CGFloat
+    var phase: CGFloat
+}
+
+enum PetState {
+    case walk, pounce, sit, loaf, swat, roam, stretch, groom, scrollRoll, dizzy, goSleepCorner, cornerSleep
+}
+
+class PetView: NSView {
+    var atlas: CGImage?
+    var row: Int = 24
+    var col: Int = 0
+    var displaySize: CGFloat = 108
+    var headroom: CGFloat = 44
+    var state: PetState = .sit
+    var fxClock: CGFloat = 0
+    var hearts: [HeartParticle] = []
+
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.setFill()
+        dirtyRect.fill()
+
+        guard let ctx = NSGraphicsContext.current?.cgContext, let atlas = atlas else { return }
+        ctx.interpolationQuality = .high
+
+        let cell: CGFloat = 84
+        // CGImage coordinates have origin at top-left
+        let cropRect = CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
+        if let cropped = atlas.cropping(to: cropRect) {
+            let destRect = CGRect(x: 0, y: 0, width: displaySize, height: displaySize)
+            ctx.draw(cropped, in: destRect)
+        }
+
+        // Floating sleepy 'z' in Focus Mode
+        if state == .cornerSleep {
+            let zOff = (fxClock * 12).truncatingRemainder(dividingBy: 24)
+            let alpha = max(0, 0.85 * (1.0 - zOff / 24.0))
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.boldSystemFont(ofSize: 13),
+                .foregroundColor: NSColor(calibratedRed: 0.52, green: 0.56, blue: 0.74, alpha: alpha)
+            ]
+            NSString(string: "z").draw(at: NSPoint(x: displaySize * 0.62, y: displaySize * 0.82 + zOff), withAttributes: attrs)
+        }
+
+        // Orbiting golden stars when Dizzy
+        if state == .dizzy {
+            for s in 0..<3 {
+                let a = fxClock * 6.5 + CGFloat(s) * (.pi * 2.0 / 3.0)
+                let sx = displaySize * 0.5 + cos(a) * (displaySize * 0.24)
+                let sy = displaySize * 0.82 + sin(a) * 7.0
+                drawStar(ctx: ctx, cx: sx, cy: sy, r: 7.5)
+            }
+        }
+
+        // Floating pink petting hearts
+        for h in hearts {
+            let t = h.life / h.maxLife
+            let alpha = max(0, 0.95 * (1.0 - t * t))
+            drawHeart(ctx: ctx, cx: displaySize * 0.5 + h.x, cy: displaySize * 0.76 - h.y, size: 13 * h.scale, alpha: alpha)
+        }
+    }
+
+    private func drawHeart(ctx: CGContext, cx: CGFloat, cy: CGFloat, size: CGFloat, alpha: CGFloat) {
+        let r = size * 0.5
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: cx, y: cy - r * 0.8))
+        path.addCurve(to: CGPoint(x: cx, y: cy + r * 0.35),
+                      control1: CGPoint(x: cx - r * 1.4, y: cy - r * 0.1),
+                      control2: CGPoint(x: cx - r * 1.1, y: cy + r * 1.1))
+        path.addCurve(to: CGPoint(x: cx, y: cy - r * 0.8),
+                      control1: CGPoint(x: cx + r * 1.1, y: cy + r * 1.1),
+                      control2: CGPoint(x: cx + r * 1.4, y: cy - r * 0.1))
+        ctx.addPath(path)
+        ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.46, blue: 0.62, alpha: alpha).cgColor)
+        ctx.setStrokeColor(NSColor(white: 1.0, alpha: alpha).cgColor)
+        ctx.setLineWidth(1.3)
+        ctx.drawPath(using: .fillStroke)
+    }
+
+    private func drawStar(ctx: CGContext, cx: CGFloat, cy: CGFloat, r: CGFloat) {
+        let path = CGMutablePath()
+        for i in 0..<8 {
+            let rad = (i % 2 == 0) ? r : r * 0.38
+            let a = CGFloat(i) * .pi / 4.0
+            let pt = CGPoint(x: cx + cos(a) * rad, y: cy + sin(a) * rad)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        ctx.addPath(path)
+        ctx.setFillColor(NSColor(calibratedRed: 1.0, green: 0.84, blue: 0.24, alpha: 0.95).cgColor)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.55, green: 0.34, blue: 0.05, alpha: 0.8).cgColor)
+        ctx.setLineWidth(1.1)
+        ctx.drawPath(using: .fillStroke)
+    }
+}
+
+class AppDelegate: NSObject, NSApplicationDelegate {
+    var window: NSWindow!
+    var petView: PetView!
+    var statusItem: NSStatusItem!
+    var timer: Timer?
+
+    var currentSkin: String = UserDefaults.standard.string(forKey: "petSkin") ?? "black"
+    var displaySize: CGFloat = CGFloat(UserDefaults.standard.integer(forKey: "petSize") == 0 ? 108 : UserDefaults.standard.integer(forKey: "petSize"))
+    var focusMode = false
+    var skinMenuItems: [String: NSMenuItem] = [:]
+    var sizeMenuItems: [Int: NSMenuItem] = [:]
+    var focusMenuItem: NSMenuItem?
+
+    var catX: CGFloat = 400, catY: CGFloat = 400, catYaw: CGFloat = 45
+    var animFrame: CGFloat = 0, idleSec: CGFloat = 0
+    var pounceProgress: CGFloat = 0, pounceCooldown: CGFloat = 0
+    var swatProgress: CGFloat = 0, queuedSwat = false
+    var actionProgress: CGFloat = 0, rollTimer: CGFloat = 0, dizzyTimer: CGFloat = 0
+    var pounceDirX: CGFloat = 1, pounceDirY: CGFloat = 0
+    var state: PetState = .sit
+
+    var lastShakeDir = 0, shakeReversals = 0
+    var shakeWindow: CGFloat = 0
+    var petEnergy: CGFloat = 0, petCooldown: CGFloat = 0
+    var idleActionTimer: CGFloat = 11
+    var roamTargetX: CGFloat = 0, roamTargetY: CGFloat = 0
+    var lastCursor = NSEvent.mouseLocation
+    var pendingClick = false, pendingScroll = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        let p = NSEvent.mouseLocation
+        catX = p.x - 36
+        catY = p.y - 6
+        lastCursor = p
+
+        petView = PetView(frame: NSRect(x: 0, y: 0, width: displaySize, height: displaySize + 44))
+        petView.displaySize = displaySize
+
+        window = NSWindow(
+            contentRect: NSRect(x: catX, y: catY, width: displaySize, height: displaySize + 44),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.level = .screenSaver
+        window.ignoresMouseEvents = true
+        window.hasShadow = false
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        window.contentView = petView
+        window.orderFrontRegardless()
+
+        loadSkin(currentSkin)
+        setupMenuBar()
+        setupGlobalMonitors()
+
+        timer = Timer.scheduledTimer(withTimeInterval: 0.025, repeats: true) { [weak self] _ in
+            self?.onTick()
+        }
+    }
+
+    func assetPath(for skin: String) -> String? {
+        if let res = Bundle.main.resourcePath {
+            let p = (res as NSString).appendingPathComponent("cat3d-\(skin).png")
+            if FileManager.default.fileExists(atPath: p) { return p }
+        }
+        let exeDir = (CommandLine.arguments[0] as NSString).deletingLastPathComponent
+        let candidates = [
+            (exeDir as NSString).appendingPathComponent("data/cat3d-\(skin).png"),
+            (exeDir as NSString).appendingPathComponent("../data/cat3d-\(skin).png")
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    func loadSkin(_ skin: String) {
+        guard let path = assetPath(for: skin) ?? assetPath(for: "black"),
+              let img = NSImage(contentsOfFile: path),
+              let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        petView.atlas = cg
+        currentSkin = skin
+        UserDefaults.standard.set(skin, forKey: "petSkin")
+        for (k, item) in skinMenuItems { item.state = (k == skin) ? .on : .off }
+    }
+
+    func setSize(_ sz: Int) {
+        displaySize = CGFloat(sz)
+        petView.displaySize = displaySize
+        UserDefaults.standard.set(sz, forKey: "petSize")
+        window.setContentSize(NSSize(width: displaySize, height: displaySize + 44))
+        petView.frame = NSRect(x: 0, y: 0, width: displaySize, height: displaySize + 44)
+        for (k, item) in sizeMenuItems { item.state = (k == sz) ? .on : .off }
+    }
+
+    func setupMenuBar() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.title = "🐱"
+
+        let menu = NSMenu()
+        focusMenuItem = NSMenuItem(title: "Focus Mode — Sleep in Corner (⌥⇧C)", action: #selector(toggleFocus), keyEquivalent: "")
+        focusMenuItem?.target = self
+        menu.addItem(focusMenuItem!)
+        menu.addItem(NSMenuItem.separator())
+
+        let petSub = NSMenu()
+        let pets: [(String, String)] = [
+            ("black", "Mèo Đen (Mắt vàng)"),
+            ("siamese", "Mèo Xiêm (Mắt xanh)"),
+            ("orange", "Mèo Cam Mướp"),
+            ("white", "Mèo Tam Thể Kem"),
+            ("gray", "Mèo Xám Anh"),
+            ("shiba", "Cún Shiba Inu"),
+            ("panda", "Gấu Trúc Panda"),
+            ("capybara", "Capybara đội quýt")
+        ]
+        for (idx, (id, title)) in pets.enumerated() {
+            if idx == 5 { petSub.addItem(NSMenuItem.separator()) }
+            let mi = NSMenuItem(title: title, action: #selector(selectSkin(_:)), keyEquivalent: "")
+            mi.representedObject = id
+            mi.target = self
+            mi.state = (id == currentSkin) ? .on : .off
+            skinMenuItems[id] = mi
+            petSub.addItem(mi)
+        }
+        let petRoot = NSMenuItem(title: "Đổi thú cưng 3D (8 mẫu)", action: nil, keyEquivalent: "")
+        menu.setSubmenu(petSub, for: petRoot)
+        menu.addItem(petRoot)
+
+        let sizeSub = NSMenu()
+        for (sz, title) in [(48, "Siêu nhỏ (48px)"), (64, "Nhỏ (64px)"), (84, "Vừa (84px)"), (108, "To (108px)"), (140, "Khổng lồ (140px)")] {
+            let mi = NSMenuItem(title: title, action: #selector(selectSize(_:)), keyEquivalent: "")
+            mi.tag = sz
+            mi.target = self
+            mi.state = (Int(displaySize) == sz) ? .on : .off
+            sizeMenuItems[sz] = mi
+            sizeSub.addItem(mi)
+        }
+        let sizeRoot = NSMenuItem(title: "Kích thước", action: nil, keyEquivalent: "")
+        menu.setSubmenu(sizeSub, for: sizeRoot)
+        menu.addItem(sizeRoot)
+
+        menu.addItem(NSMenuItem.separator())
+        let quit = NSMenuItem(title: "Thoát Cute Pet 3D", action: #selector(quitApp), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+
+        statusItem.menu = menu
+    }
+
+    func setupGlobalMonitors() {
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in self?.pendingClick = true }
+        NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in self?.pendingScroll = true }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            if ev.modifierFlags.contains([.option, .shift]) && ev.charactersIgnoringModifiers?.lowercased() == "c" {
+                self?.toggleFocus()
+            }
+        }
+    }
+
+    @objc func selectSkin(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { loadSkin(id) } }
+    @objc func selectSize(_ sender: NSMenuItem) { setSize(sender.tag) }
+    @objc func quitApp() { NSApp.terminate(nil) }
+
+    @objc func toggleFocus() {
+        focusMode.toggle()
+        focusMenuItem?.state = focusMode ? .on : .off
+        if focusMode {
+            state = .goSleepCorner
+            animFrame = 0
+        } else {
+            state = .sit
+            idleSec = 0
+            spawnHearts(2)
+        }
+    }
+
+    func angleDiff(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+        return ((b - a + 540).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) - 180
+    }
+
+    func lerpAngle(_ cur: CGFloat, _ tgt: CGFloat, _ t: CGFloat) -> CGFloat {
+        return ((cur + angleDiff(cur, tgt) * t).truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    func facePoint(_ dx: CGFloat, _ dyDown: CGFloat, instant: Bool) {
+        if abs(dx) < 0.01 && abs(dyDown) < 0.01 { return }
+        var tYaw = atan2(dyDown, -dx) * 180.0 / .pi
+        if tYaw < 0 { tYaw += 360 }
+        catYaw = instant ? tYaw : lerpAngle(catYaw, tYaw, 0.30)
+    }
+
+    func spawnHearts(_ count: Int) {
+        for _ in 0..<count {
+            petView.hearts.append(HeartParticle(
+                x: CGFloat.random(in: -17...17), y: CGFloat.random(in: 0...8),
+                vx: CGFloat.random(in: -7...7), vy: CGFloat.random(in: -40 ... -26),
+                life: 0, maxLife: CGFloat.random(in: 0.95...1.3),
+                scale: CGFloat.random(in: 0.85...1.3), phase: CGFloat.random(in: 0...(2 * .pi))
+            ))
+        }
+    }
+
+    func onTick() {
+        let dt: CGFloat = 0.025
+        if pounceCooldown > 0 { pounceCooldown = max(0, pounceCooldown - dt) }
+        if petCooldown > 0 { petCooldown = max(0, petCooldown - dt) }
+        petView.fxClock += dt
+
+        for i in stride(from: petView.hearts.count - 1, through: 0, by: -1) {
+            petView.hearts[i].life += dt
+            petView.hearts[i].x += (petView.hearts[i].vx + sin(petView.hearts[i].life * 6 + petView.hearts[i].phase) * 10) * dt
+            petView.hearts[i].y += petView.hearts[i].vy * dt
+            if petView.hearts[i].life >= petView.hearts[i].maxLife { petView.hearts.remove(at: i) }
+        }
+
+        let target = NSEvent.mouseLocation
+        let moveDx = target.x - lastCursor.x
+        let moveDy = target.y - lastCursor.y
+        let cursorMoved = hypot(moveDx, moveDy)
+        lastCursor = target
+
+        let dx = target.x - catX
+        let dyUp = target.y - catY // macOS Y goes UP; dyDown = -dyUp
+        let dyDown = -dyUp
+        let dist = hypot(dx, dyUp)
+
+        // Petting hearts
+        if dist < displaySize * 0.46 && cursorMoved > 2.2 && cursorMoved < 45 {
+            petEnergy += cursorMoved
+            if petEnergy >= 46 && petCooldown <= 0 {
+                petEnergy = 0; petCooldown = 0.55; spawnHearts(3)
+            }
+        } else {
+            petEnergy = max(0, petEnergy - dt * 45)
+        }
+
+        if focusMode, let vf = NSScreen.main?.visibleFrame {
+            pendingScroll = false; pendingClick = false
+            let sx = vf.maxX - displaySize * 0.58
+            let sy = vf.minY + displaySize * 0.24
+            let sdx = sx - catX, sdy = sy - catY, sdist = hypot(sdx, sdy)
+            if state == .goSleepCorner {
+                if sdist <= 8 { catX = sx; catY = sy; catYaw = 60; state = .cornerSleep; animFrame = 0 }
+                else {
+                    facePoint(sdx, -sdy, instant: false)
+                    let sp = min(18, max(5.5, sdist * 0.14))
+                    catX += (sdx / sdist) * sp; catY += (sdy / sdist) * sp
+                    animFrame = (animFrame + dt * 13).truncatingRemainder(dividingBy: 8)
+                }
+            } else {
+                state = .cornerSleep
+                animFrame = (animFrame + dt * 1.2).truncatingRemainder(dividingBy: 4)
+            }
+            renderFrame()
+            return
+        }
+
+        // Shake detector
+        if shakeWindow > 0 {
+            shakeWindow -= dt
+            if shakeWindow <= 0 { shakeReversals = 0; lastShakeDir = 0 }
+        }
+        if abs(moveDx) > 22 {
+            let dir = moveDx > 0 ? 1 : -1
+            if lastShakeDir != 0 && dir != lastShakeDir {
+                shakeReversals += 1; shakeWindow = 0.55
+                if shakeReversals >= 4 && state != .dizzy {
+                    state = .dizzy; dizzyTimer = 2.1; animFrame = 0; shakeReversals = 0; lastShakeDir = 0
+                }
+            } else if lastShakeDir == 0 { shakeWindow = 0.55 }
+            lastShakeDir = dir
+        }
+
+        if pendingScroll {
+            pendingScroll = false
+            if state != .dizzy { state = .scrollRoll; rollTimer = 0.65 }
+        }
+
+        let startWalk: CGFloat = 58, stopWalk: CGFloat = 28
+
+        if pendingClick {
+            pendingClick = false
+            if state != .dizzy {
+                idleSec = 0; idleActionTimer = CGFloat.random(in: 10...18)
+                if state == .swat { queuedSwat = true }
+                else if dist <= 95 { facePoint(dx, dyDown, instant: true); state = .swat; swatProgress = 0; queuedSwat = false }
+                else if pounceCooldown <= 0 && state != .pounce {
+                    state = .pounce; pounceProgress = 0; pounceCooldown = 1.4
+                    pounceDirX = dx / max(1, dist); pounceDirY = dyUp / max(1, dist)
+                }
+            }
+        }
+
+        if (state == .roam || state == .stretch || state == .groom) && (dist > startWalk + 16 || cursorMoved > 16) {
+            state = dist > startWalk ? .walk : .sit
+            idleActionTimer = CGFloat.random(in: 10...18)
+        }
+
+        switch state {
+        case .dizzy:
+            dizzyTimer -= dt; animFrame = (animFrame + dt * 10).truncatingRemainder(dividingBy: 6)
+            if dizzyTimer <= 0 { state = .sit; idleSec = 0 }
+        case .scrollRoll:
+            rollTimer -= dt; animFrame = (animFrame + dt * 15).truncatingRemainder(dividingBy: 6)
+            if rollTimer <= 0 { state = dist > startWalk ? .walk : .sit; animFrame = 0 }
+        case .swat:
+            swatProgress += dt * 3.3
+            if swatProgress >= 1 {
+                if queuedSwat && dist <= 105 { queuedSwat = false; facePoint(dx, dyDown, instant: true); swatProgress = 0 }
+                else { queuedSwat = false; state = dist > startWalk ? .walk : .sit; animFrame = 0 }
+            }
+        case .pounce:
+            facePoint(pounceDirX, -pounceDirY, instant: false)
+            pounceProgress += dt * 3.0
+            let sp = sin(min(1, pounceProgress) * .pi) * 16.5
+            if dist > stopWalk { catX += pounceDirX * sp; catY += pounceDirY * sp }
+            if pounceProgress >= 1 { state = dist > stopWalk + 12 ? .walk : .sit; animFrame = 0 }
+        case .stretch:
+            actionProgress += dt * 0.65
+            if actionProgress >= 1 { state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 10...19) }
+        case .groom:
+            actionProgress += dt * 0.48
+            if actionProgress >= 1 { state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 10...19) }
+        case .roam:
+            let rdx = roamTargetX - catX, rdy = roamTargetY - catY, rdist = hypot(rdx, rdy)
+            if rdist <= 6 { state = .sit; idleSec = 0; idleActionTimer = CGFloat.random(in: 11...20); animFrame = 0 }
+            else {
+                facePoint(rdx, -rdy, instant: false)
+                let sp = min(4.8, max(2.2, rdist * 0.1))
+                catX += (rdx / rdist) * sp; catY += (rdy / rdist) * sp
+                animFrame = (animFrame + dt * 9.5).truncatingRemainder(dividingBy: 8)
+            }
+        case .walk:
+            if dist <= stopWalk { state = .sit; idleSec = 0; animFrame = 0 }
+            else {
+                facePoint(dx, dyDown, instant: false)
+                let sp = min(21, max(6.5, (dist - stopWalk) * 0.19))
+                catX += (dx / dist) * sp; catY += (dyUp / dist) * sp
+                animFrame = (animFrame + dt * (11 + sp * 0.45)).truncatingRemainder(dividingBy: 8)
+            }
+        case .sit, .loaf:
+            if dist > startWalk {
+                if dist > 190 && pounceCooldown <= 0 {
+                    state = .pounce; pounceProgress = 0; pounceCooldown = 1.4
+                    pounceDirX = dx / max(1, dist); pounceDirY = dyUp / max(1, dist)
+                } else { state = .walk; idleSec = 0; idleActionTimer = CGFloat.random(in: 10...18) }
+            } else {
+                if dist > 10 {
+                    var tYaw = atan2(dyDown, -dx) * 180.0 / .pi
+                    if tYaw < 0 { tYaw += 360 }
+                    if abs(angleDiff(catYaw, tYaw)) > 12 { catYaw = lerpAngle(catYaw, tYaw, 0.18) }
+                }
+                if cursorMoved > 3 { idleSec = 0; if state == .loaf { state = .sit } }
+                else { idleSec += dt; idleActionTimer -= dt }
+
+                if idleActionTimer <= 0 && cursorMoved <= 2 {
+                    let r = Double.random(in: 0...1); actionProgress = 0
+                    if r < 0.35 { state = .stretch }
+                    else if r < 0.65 { state = .groom }
+                    else {
+                        let a = CGFloat.random(in: 0...(2 * .pi)), rad = CGFloat.random(in: 38...72)
+                        roamTargetX = target.x + cos(a) * rad; roamTargetY = target.y + sin(a) * rad
+                        state = .roam; animFrame = 0
+                    }
+                } else if idleSec > 7 {
+                    if state != .loaf { state = .loaf; animFrame = 0 }
+                    animFrame = (animFrame + dt * 1.4).truncatingRemainder(dividingBy: 4)
+                } else {
+                    if state != .sit { state = .sit; animFrame = 0 }
+                    animFrame = (animFrame + dt * 2.2).truncatingRemainder(dividingBy: 6)
+                }
+            }
+        default: break
+        }
+
+        renderFrame()
+    }
+
+    func renderFrame() {
+        let dir12 = (Int(round(catYaw / 30.0)) % 12 + 12) % 12
+        let dir6  = (Int(round(catYaw / 60.0)) % 6 + 6) % 6
+        var row = 0, col = 0
+        switch state {
+        case .walk, .roam, .goSleepCorner: row = dir12; col = Int(animFrame) % 8
+        case .pounce: row = 12 + dir12; col = min(5, max(0, Int(pounceProgress * 6)))
+        case .sit: row = 24 + dir12; col = Int(animFrame) % 6
+        case .loaf, .cornerSleep: row = 36 + dir6; col = Int(animFrame) % 4
+        case .swat: row = 42 + dir12; col = min(5, max(0, Int(swatProgress * 6)))
+        case .stretch: row = 54 + dir6; col = min(5, max(0, Int(actionProgress * 6)))
+        case .groom: row = 60 + dir6; col = Int(actionProgress * 12) % 6
+        case .scrollRoll: row = 66 + dir6; col = Int(animFrame) % 6
+        case .dizzy: row = 72 + dir6; col = Int(animFrame) % 6
+        }
+
+        petView.row = row
+        petView.col = col
+        petView.state = state
+        window.setFrameOrigin(NSPoint(x: catX - displaySize * 0.5, y: catY - displaySize * 0.38))
+        petView.needsDisplay = true
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

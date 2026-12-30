@@ -1,47 +1,53 @@
-# Cute Cat Cursor (Windows)
+# Cute Cat Cursor (Windows & macOS)
 
-Một tiện ích nhỏ cho Windows 10/11 tạo con mèo 3D chạy đuổi theo con trỏ chuột trên màn hình (lấy ý tưởng từ clip mèo đen chạy theo chấm tròn trên Threads), kèm thêm bộ con trỏ chuột mèo làm sẵn.
+Tiện ích nhỏ cho Windows 10/11 và macOS 13+ tạo thú cưng 3D chạy đuổi theo con trỏ chuột trên màn hình, kèm bộ con trỏ chuột làm sẵn.
 
-Chạy trực tiếp bằng PowerShell + WinForms có sẵn trên Windows, không cần cài thêm phần mềm hay thư viện ngoài, không bật cửa sổ terminal và xuyên click nên không cản thao tác.
+- Bản Windows chạy trực tiếp bằng PowerShell + WinForms có sẵn, không cần cài thêm phần mềm hay thư viện ngoài, không hiện cửa sổ terminal.
+- Bản macOS viết bằng Swift + AppKit native (hỗ trợ cả Apple Silicon và Intel), tự động build qua GitHub Actions.
+- Xuyên click 100%, không cản thao tác làm việc.
 
 ![Preview 5 mẫu mèo 3D](assets/preview-4skins.png)
 
-## Có gì trong này
+![Preview 3 pet mới và dáng Scroll/Dizzy](assets/preview-newpets.png)
 
-- 5 màu mèo 3D xoay 12 hướng (render từ mô hình 3D): Mèo Đen mắt vàng, Mèo Xiêm mắt xanh, Mèo Cam Mướp, Mèo Tam Thể và Mèo Xám Anh.
-- Mèo tự chạy theo chuột khi di chuyển, click gần sẽ vung chân đánh vào chấm chuột, click xa sẽ nhảy vồ.
-- Rê chuột xoa qua lại trên người mèo sẽ hiện trái tim nhỏ. Để yên chuột một lúc mèo sẽ ngồi chớp mắt, cuộn tròn ngủ, thỉnh thoảng tự duỗi người, rửa mặt hoặc đi quanh chuột.
-- Chuột phải vào biểu tượng đầu mèo ở góc phải thanh Taskbar để chỉnh:
-  - Chế độ tập trung: cho mèo ra góc dưới màn hình nằm ngủ và trả lại con trỏ mũi tên bình thường.
-  - Đổi giống mèo (5 màu) và đổi đồ chơi ở con trỏ (chấm đen, chấm laser đỏ, con cá, cuộn len hoặc mũi tên mặc định).
-  - Chỉnh kích thước mèo (48px, 64px, 84px, 108px, 140px), tự nhớ lựa chọn cho lần sau.
-  - Bật hoặc tắt tự khởi động cùng Windows.
+## Tính năng
 
-## Cách dùng
+- 8 mẫu pet 3D xoay 12 hướng: Mèo Đen, Mèo Xiêm, Mèo Cam Mướp, Mèo Tam Thể, Mèo Xám Anh, Cún Shiba Inu, Gấu Trúc Panda và Capybara đội quả quýt.
+- Phản ứng theo thao tác chuột:
+  - Di chuột: chạy 360 độ đuổi theo con trỏ (chống cà giật khi nhích nhẹ).
+  - Click gần: vung chân đánh vào chấm chuột (click liên tục sẽ đánh trọn từng phát).
+  - Click xa / vẩy chuột nhanh: phóng người nhảy vồ.
+  - Cuộn con lăn chuột (Scroll): cuộn tròn lăn vòng.
+  - Lắc chuột nhanh (Shake): chóng mặt ngã ngửa, sao quay trên đầu.
+  - Xoa đầu: rê chuột lắc nhẹ trên người pet để hiện trái tim nhỏ.
+  - Để yên chuột: ngồi chớp mắt, nằm cuộn ngủ, thỉnh thoảng tự duỗi người, rửa mặt hoặc đi dạo quanh chuột.
+- Chuột phải biểu tượng ở góc phải Taskbar (Windows) hoặc Menu Bar (macOS) để chỉnh:
+  - Chế độ tập trung (phím tắt `Alt + Shift + C` trên Windows, `Option + Shift + C` trên macOS): cho pet ra góc màn hình nằm ngủ và trả lại con trỏ mặc định.
+  - Đổi 8 mẫu pet 3D và đổi đồ chơi ở con trỏ (Chấm đen, Chấm laser đỏ, Con cá, Cuộn len hoặc Mũi tên mặc định).
+  - 5 mức kích thước (48px, 64px, 84px, 108px, 140px), tự nhớ lựa chọn.
+  - Tự khởi động cùng Windows.
+
+## Cách dùng trên Windows
 
 1. Tải mã nguồn về (Code -> Download ZIP rồi giải nén, hoặc `git clone`).
-2. Chạy `Bat-Meo-Chay-Theo-Chuot.vbs` để bật mèo 3D kèm con trỏ chấm đen.
-3. Chạy `Quan-Ly-Con-Tro-Meo.vbs` nếu muốn mở bảng chọn nhanh các bộ con trỏ khác.
-4. Chạy `Khoi-Phuc-Mac-Dinh.vbs` để tắt mèo và đưa con trỏ về mặc định của Windows.
+2. Chạy `Bat-Meo-Chay-Theo-Chuot.vbs` để bật pet 3D kèm con trỏ chấm đen.
+3. Chạy `Quan-Ly-Con-Tro-Meo.vbs` để mở bảng điều khiển chọn thêm các bộ con trỏ khác.
+4. Chạy `Khoi-Phuc-Mac-Dinh.vbs` để tắt pet và khôi phục con trỏ mặc định.
 
-Lưu ý: Khi chạy file `.vbs` tải từ mạng, Windows SmartScreen có thể hiện cảnh báo. Chọn **More info -> Run anyway** để tiếp tục.
+Lưu ý: Nếu Windows SmartScreen hiện cảnh báo khi chạy file `.vbs` tải từ mạng, chọn **More info -> Run anyway**.
 
-## Cấu trúc thư mục
+## Cách dùng trên macOS
 
-```text
-cute-cat-cursor/
-├── Bat-Meo-Chay-Theo-Chuot.vbs   # Bật mèo 3D chạy theo chuột
-├── Quan-Ly-Con-Tro-Meo.vbs       # Bảng điều khiển chọn con trỏ
-├── Khoi-Phuc-Mac-Dinh.vbs        # Tắt mèo và khôi phục con trỏ mặc định
-├── HUONG-DAN.txt                 # Hướng dẫn nhanh
-├── data/                         # Script PowerShell, sprite 3D và file .cur/.ani/.inf
-├── src/                          # Script Python dùng để render sprite 3D và tạo file .cur
-└── assets/                       # Ảnh xem trước
-```
+1. Vào tab **Actions -> Build macOS App** trên repo này để tải file `CuteCatCursor-macOS-Universal.zip` (hoặc tự compile trực tiếp trên Mac bằng lệnh bên dưới):
+   ```bash
+   swiftc -O macos/CatCursorMac.swift -framework Cocoa -o CuteCatCursor
+   ./CuteCatCursor
+   ```
+2. Lần đầu mở trên macOS, vào **System Settings -> Privacy & Security -> Accessibility** cấp quyền cho app để nhận sự kiện click/scroll toàn hệ thống.
 
 ## Tự render lại sprite 3D
 
-Nếu muốn tự chỉnh màu lông, dáng mèo hoặc kích thước trong thư mục `src/`, cần cài Python 3.10+ cùng `numpy` và `pillow`:
+Yêu cầu Python 3.10+, `numpy` và `pillow`:
 
 ```bash
 pip install numpy pillow
