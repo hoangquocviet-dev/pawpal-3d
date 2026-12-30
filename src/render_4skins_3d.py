@@ -137,9 +137,10 @@ def make_pose(state, t, pet="black"):
             ]
     elif state == "sit":
         breath = math.sin(ang) * 0.015
-        sway1 = math.sin(ang) * 0.24
-        sway2 = math.sin(ang - 0.85) * 0.44
-        pose["blink"] = 1.0 if 0.78 <= t <= 0.92 else 0.0
+        sway1 = math.sin(ang) * 0.25
+        sway2 = math.sin(ang - 0.85) * 0.45
+        # Keep eyes attentive & calm while sitting (no rapid blink every tail-wag cycle!)
+        pose["blink"] = 0.0
         pose["body_a"] = np.array([0.0, 0.25, -0.08], dtype=np.float32)
         pose["body_b"] = np.array([0.0, 0.56 + breath, 0.04], dtype=np.float32)
         pose["body_ra"] = 0.30 if pet not in ("panda", "capybara") else 0.34
@@ -194,7 +195,8 @@ def make_pose(state, t, pet="black"):
             ]
     elif state == "loaf":
         breath = math.sin(ang) * 0.018
-        pose["sleep_eye"] = 0.25 if t < 0.5 else 0.78
+        # Gentle slow sleepy blink curve across 8 frames
+        pose["sleep_eye"] = 0.35 + 0.50 * (0.5 - 0.5 * math.cos(ang))
         pose["body_a"] = np.array([0.0, 0.24 + breath * 0.5, -0.14], dtype=np.float32)
         pose["body_b"] = np.array([0.0, 0.26 + breath * 0.5, 0.16], dtype=np.float32)
         pose["body_ra"] = 0.34
@@ -309,17 +311,20 @@ def eval_scene(p, pose, pet="black"):
         d_fur = smin(d_fur, d_head, k=0.085)
         d_fur = np.minimum(d_fur, d_orange)
     elif pet == "panda":
-        # Chubby round Panda head + cute big round teddy ears!
+        # Chubby round Panda head + cute big round teddy ears + subtle 3D nose button!
         d_head = sd_ellipsoid(p, hp, np.array([0.36, 0.31, 0.32], dtype=np.float32))
         d_head = smin(d_head, sd_sphere(p, hp + np.array([0.0, -0.06, 0.22], dtype=np.float32), 0.16), k=0.08)
+        d_head = smin(d_head, sd_sphere(p, hp + np.array([0.0, -0.06, 0.35], dtype=np.float32), 0.042), k=0.025)
         for side in (-1.0, 1.0):
             d_head = smin(d_head, sd_sphere(p, hp + np.array([side * 0.26, 0.27, -0.02], dtype=np.float32), 0.135), k=0.04)
         d_fur = smin(d_fur, d_head, k=0.085)
     else:
-        # Cat or Shiba Inu head + tall pointed triangular ears!
+        # Cat or Shiba Inu head + tall pointed triangular ears + cute 3D nose button!
         d_head = sd_ellipsoid(p, hp, np.array([0.34, 0.29, 0.31], dtype=np.float32))
         snout_z = 0.26 if pet == "shiba" else 0.22
+        nose_z = 0.39 if pet == "shiba" else 0.34
         d_head = smin(d_head, sd_sphere(p, hp + np.array([0.0, -0.06, snout_z], dtype=np.float32), 0.155), k=0.08)
+        d_head = smin(d_head, sd_sphere(p, hp + np.array([0.0, -0.055, nose_z], dtype=np.float32), 0.036), k=0.022)
         et = pose["ear_tilt"]
         for side in (-1.0, 1.0):
             e_base = hp + np.array([side * 0.16, 0.14, 0.0], dtype=np.float32)
@@ -561,26 +566,29 @@ def render_frame(skin_name, state, t, yaw_deg, res=144, out_size=128):
 
     ndotl = np.clip(np.sum(n * l_key, axis=-1), 0.0, 1.0)
     ndotf = np.clip(np.sum(n * l_fill, axis=-1), 0.0, 1.0)
-    # Soft warm bounce light from floor below (adds real 3D studio depth!)
-    bounce_l = np.clip(-n[..., 1], 0.0, 1.0) * 0.14
-    fresnel = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 2.5)
+    # Soft wrap-diffuse + warm bounce light + plush velvet sheen for toy-like 3D fur!
+    wrap_key = np.clip((np.sum(n * l_key, axis=-1) + 0.22) / 1.22, 0.0, 1.0)
+    bounce_l = np.clip(-n[..., 1], 0.0, 1.0) * 0.16
+    fresnel = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 2.3)
+    velvet = np.power(np.clip(1.0 - np.sum(n * view_dir, axis=-1), 0.0, 1.0), 1.6) * (0.35 + 0.65 * wrap_key)
     half_v = l_key + view_dir
     half_v /= (np.linalg.norm(half_v, axis=-1, keepdims=True) + 1e-8)
-    spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 28.0)
+    spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 26.0)
+    eye_spec = np.power(np.clip(np.sum(n * half_v, axis=-1), 0.0, 1.0), 42.0)
 
     alb, iris_rgb, iris_rim_rgb = compute_albedo_3d(skin_name, p_hit, pose)
 
     if skin_name == "black":
-        # Plush 3D jet-black velvet with AO crevice depth + warm bounce + soft Fresnel rim!
+        # Plush 3D jet-black velvet with AO crevice depth + warm bounce + velvety rim!
         fur_rgb = np.stack([
-            (7.0 + ndotl * 27.0 + ndotf * 10.0 + bounce_l * 24.0) * ao + fresnel * 36.0 + spec * 15.0,
-            (7.0 + ndotl * 28.0 + ndotf * 11.0 + bounce_l * 22.0) * ao + fresnel * 38.0 + spec * 15.0,
-            (10.0 + ndotl * 34.0 + ndotf * 15.0 + bounce_l * 20.0) * ao + fresnel * 46.0 + spec * 19.0,
+            (7.0 + wrap_key * 25.0 + ndotf * 10.0 + bounce_l * 24.0) * ao + fresnel * 34.0 + velvet * 10.0 + spec * 14.0,
+            (7.0 + wrap_key * 26.0 + ndotf * 11.0 + bounce_l * 22.0) * ao + fresnel * 36.0 + velvet * 11.0 + spec * 14.0,
+            (10.0 + wrap_key * 32.0 + ndotf * 15.0 + bounce_l * 20.0) * ao + fresnel * 44.0 + velvet * 14.0 + spec * 18.0,
         ], axis=-1)
     else:
-        shade = (0.48 + ndotl * 0.46 + ndotf * 0.15 + bounce_l) * ao
-        rim_term = (-fresnel * 0.16) if skin_name in ("white", "siamese", "panda") else (fresnel * 0.12)
-        fur_rgb = alb * (shade + rim_term)[..., None] + (spec * 16.0)[..., None]
+        shade = (0.46 + wrap_key * 0.48 + ndotf * 0.14 + bounce_l) * ao
+        rim_term = (-fresnel * 0.14 + velvet * 0.04) if skin_name in ("white", "siamese", "panda") else (fresnel * 0.10 + velvet * 0.08)
+        fur_rgb = alb * (shade + rim_term)[..., None] + (spec * 13.0)[..., None]
 
     hp = pose["head_pos"]
     e_l = hp + np.array([0.132, 0.01, 0.228], dtype=np.float32)
@@ -589,32 +597,41 @@ def render_frame(skin_name, state, t, yaw_deg, res=144, out_size=128):
     dr = p_hit - e_r
     de = np.where((np.sum(dl * dl, axis=-1) < np.sum(dr * dr, axis=-1))[..., None], dl, dr)
     eye_r2 = np.sqrt((de[..., 0] / 0.110) ** 2 + (de[..., 1] / 0.110) ** 2)
+    eye_v = np.clip((de[..., 1] / 0.110) * 0.5 + 0.5, 0.0, 1.0)
 
-    in_pupil = eye_r2 < 0.60
-    in_rim = eye_r2 > 0.87
-    sp1 = ((de[..., 0] + 0.032) / 0.029) ** 2 + ((de[..., 1] - 0.036) / 0.029) ** 2
-    sp2 = ((de[..., 0] - 0.030) / 0.015) ** 2 + ((de[..., 1] + 0.032) / 0.015) ** 2
+    # Pixar-style glossy gradient iris: brow shadow on top + luminous lower crescent + twin catchlights!
+    in_pupil = eye_r2 < 0.56
+    in_rim = eye_r2 > 0.86
+    sp1 = ((de[..., 0] + 0.034) / 0.031) ** 2 + ((de[..., 1] - 0.036) / 0.031) ** 2
+    sp2 = ((de[..., 0] - 0.032) / 0.016) ** 2 + ((de[..., 1] + 0.034) / 0.016) ** 2
     in_sparkle = (sp1 < 1.0) | (sp2 < 1.0)
 
-    iris_r = np.where(in_rim, iris_rim_rgb[0], iris_rgb[0] + ndotl * 18.0)
-    iris_g = np.where(in_rim, iris_rim_rgb[1], iris_rgb[1] + ndotl * 18.0)
-    iris_b = np.where(in_rim, iris_rim_rgb[2], iris_rgb[2] + ndotl * 12.0)
+    brow_shade = 0.62 + 0.38 * (1.0 - smoothstep(0.45, 0.96, eye_v))
+    lower_glow = smoothstep(0.55, 0.08, eye_v) * smoothstep(0.46, 0.84, eye_r2) * 0.36
+    iris_r = np.where(in_rim, iris_rim_rgb[0], iris_rgb[0] * (brow_shade + lower_glow) + ndotl * 14.0 + eye_spec * 48.0)
+    iris_g = np.where(in_rim, iris_rim_rgb[1], iris_rgb[1] * (brow_shade + lower_glow) + ndotl * 14.0 + eye_spec * 48.0)
+    iris_b = np.where(in_rim, iris_rim_rgb[2], iris_rgb[2] * (brow_shade + lower_glow) + ndotl * 10.0 + eye_spec * 44.0)
 
-    eye_r = np.where(in_sparkle, 255.0, np.where(in_pupil, 18.0, iris_r))
-    eye_g = np.where(in_sparkle, 255.0, np.where(in_pupil, 16.0, iris_g))
-    eye_b = np.where(in_sparkle, 255.0, np.where(in_pupil, 22.0, iris_b))
+    eye_r = np.where(in_sparkle, 255.0, np.where(in_pupil, 16.0 + eye_spec * 40.0, iris_r))
+    eye_g = np.where(in_sparkle, 255.0, np.where(in_pupil, 15.0 + eye_spec * 40.0, iris_g))
+    eye_b = np.where(in_sparkle, 255.0, np.where(in_pupil, 22.0 + eye_spec * 45.0, iris_b))
 
     col_r = np.where(is_eye, eye_r, fur_rgb[..., 0])
     col_g = np.where(is_eye, eye_g, fur_rgb[..., 1])
     col_b = np.where(is_eye, eye_b, fur_rgb[..., 2])
 
+    # Grounded dual-layer contact shadow (tight paw contact + soft ambient ground shadow)
     t_floor = -ro[..., 1] / (rd[..., 1] - 1e-8)
     p_floor = ro + rd * t_floor[..., None]
-    p_sh = p_floor.copy()
-    p_sh[..., 1] = 0.22
-    d_sh, _, _ = eval_scene(p_sh, pose, pet=skin_name)
-    sh_alpha = np.clip((0.28 - d_sh) / 0.42, 0.0, 1.0)
-    sh_alpha = (sh_alpha * sh_alpha) * 0.34
+    p_sh_near = p_floor.copy()
+    p_sh_near[..., 1] = 0.08
+    p_sh_soft = p_floor.copy()
+    p_sh_soft[..., 1] = 0.24
+    d_sh_near, _, _ = eval_scene(p_sh_near, pose, pet=skin_name)
+    d_sh_soft, _, _ = eval_scene(p_sh_soft, pose, pet=skin_name)
+    sh_near = np.clip((0.16 - d_sh_near) / 0.24, 0.0, 1.0)
+    sh_soft = np.clip((0.30 - d_sh_soft) / 0.44, 0.0, 1.0)
+    sh_alpha = (sh_near * sh_near) * 0.24 + (sh_soft * sh_soft) * 0.20
     sh_mask = (~hit) & (t_floor > 0) & (sh_alpha > 0.01)
 
     rgba = np.zeros((res, res, 4), dtype=np.uint8)
@@ -641,45 +658,46 @@ def _job(args):
 def build_skin_atlas(skin_name, out_path, ex):
     t0 = time.time()
     FRAME_SZ = 128
-    RENDER_RES = 148
-    # 16 ultra-smooth 360-deg directions (every 22.5 deg!) for main states, 8 dirs (every 45 deg) for secondary!
+    RENDER_MAIN = 180
+    RENDER_SEC = 160
+    # 16 ultra-smooth 360-deg directions (every 22.5 deg!) x FULL 8 frames/cycle on all states!
     yaws16 = [i * 22.5 for i in range(16)]
     yaws8  = [i * 45.0 for i in range(8)]
-    # Total 104 rows:
+    # Total 104 rows x 8 cols = 832 frames/pet:
     #   0..15: walk (16x8)
-    #  16..31: pounce (16x6)
-    #  32..47: sit (16x6)
-    #  48..55: loaf (8x4)
-    #  56..71: swat (16x6)
-    #  72..79: stretch (8x6)
-    #  80..87: groom (8x6)
-    #  88..95: roll (8x6)
-    #  96..103: dizzy (8x6)
+    #  16..31: pounce (16x8)
+    #  32..47: sit (16x8)
+    #  48..55: loaf (8x8)
+    #  56..71: swat (16x8)
+    #  72..79: stretch (8x8)
+    #  80..87: groom (8x8)
+    #  88..95: roll (8x8)
+    #  96..103: dizzy (8x8)
     atlas = Image.new("RGBA", (8 * FRAME_SZ, 104 * FRAME_SZ), (0, 0, 0, 0))
     jobs = []
     for r, yaw in enumerate(yaws16):
-        for c in range(8): jobs.append((skin_name, "walk", c / 8.0, yaw, RENDER_RES, FRAME_SZ, r, c))
+        for c in range(8): jobs.append((skin_name, "walk", c / 8.0, yaw, RENDER_MAIN, FRAME_SZ, r, c))
     for r, yaw in enumerate(yaws16):
-        for c in range(6): jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 16 + r, c))
+        for c in range(8): jobs.append((skin_name, "pounce", (c + 0.5) / 8.0, yaw, RENDER_MAIN, FRAME_SZ, 16 + r, c))
     for r, yaw in enumerate(yaws16):
-        for c in range(6): jobs.append((skin_name, "sit", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 32 + r, c))
+        for c in range(8): jobs.append((skin_name, "sit", c / 8.0, yaw, RENDER_MAIN, FRAME_SZ, 32 + r, c))
     for r, yaw in enumerate(yaws8):
-        for c in range(4): jobs.append((skin_name, "loaf", c / 4.0, yaw, RENDER_RES, FRAME_SZ, 48 + r, c))
+        for c in range(8): jobs.append((skin_name, "loaf", c / 8.0, yaw, RENDER_SEC, FRAME_SZ, 48 + r, c))
     for r, yaw in enumerate(yaws16):
-        for c in range(6): jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 56 + r, c))
+        for c in range(8): jobs.append((skin_name, "swat", (c + 0.5) / 8.0, yaw, RENDER_MAIN, FRAME_SZ, 56 + r, c))
     for r, yaw in enumerate(yaws8):
-        for c in range(6): jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 72 + r, c))
+        for c in range(8): jobs.append((skin_name, "stretch", (c + 0.5) / 8.0, yaw, RENDER_SEC, FRAME_SZ, 72 + r, c))
     for r, yaw in enumerate(yaws8):
-        for c in range(6): jobs.append((skin_name, "groom", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 80 + r, c))
+        for c in range(8): jobs.append((skin_name, "groom", c / 8.0, yaw, RENDER_SEC, FRAME_SZ, 80 + r, c))
     for r, yaw in enumerate(yaws8):
-        for c in range(6): jobs.append((skin_name, "roll", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 88 + r, c))
+        for c in range(8): jobs.append((skin_name, "roll", c / 8.0, yaw, RENDER_SEC, FRAME_SZ, 88 + r, c))
     for r, yaw in enumerate(yaws8):
-        for c in range(6): jobs.append((skin_name, "dizzy", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 96 + r, c))
+        for c in range(8): jobs.append((skin_name, "dizzy", c / 8.0, yaw, RENDER_SEC, FRAME_SZ, 96 + r, c))
 
     for r, c, f in ex.map(_job, jobs, chunksize=8):
         atlas.paste(f, (c * FRAME_SZ, r * FRAME_SZ))
     atlas.save(out_path, optimize=True)
-    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames @ 128px, 16-dir Perspective+AO) in {time.time() - t0:.1f}s", flush=True)
+    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames @ 128px, 180px AA + Pixar Eyes + 8-col) in {time.time() - t0:.1f}s", flush=True)
 
 
 def render_preview():

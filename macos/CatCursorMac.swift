@@ -27,6 +27,8 @@ class PetView: NSView {
     var headroom: CGFloat = 44
     var state: PetState = .sit
     var fxClock: CGFloat = 0
+    var bankAngle: CGFloat = 0
+    var squashVal: CGFloat = 0
     var hearts: [HeartParticle] = []
 
     override var isOpaque: Bool { false }
@@ -42,8 +44,19 @@ class PetView: NSView {
         // CGImage coordinates have origin at top-left
         let cropRect = CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
         if let cropped = atlas.cropping(to: cropRect) {
+            ctx.saveGState()
+            if abs(bankAngle) > 0.05 || abs(squashVal) > 0.002 {
+                // Feet pivot in macOS bottom-left coordinates
+                let px = displaySize * 0.5
+                let py = displaySize * 0.14
+                ctx.translateBy(x: px, y: py)
+                ctx.rotate(by: -bankAngle * .pi / 180.0)
+                ctx.scaleBy(x: 1.0 - squashVal, y: 1.0 + squashVal)
+                ctx.translateBy(x: -px, y: -py)
+            }
             let destRect = CGRect(x: 0, y: 0, width: displaySize, height: displaySize)
             ctx.draw(cropped, in: destRect)
+            ctx.restoreGState()
         }
 
         // Floating sleepy 'z' in Focus Mode
@@ -125,6 +138,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var catX: CGFloat = 400, catY: CGFloat = 400, catYaw: CGFloat = 45
     var velX: CGFloat = 0, velY: CGFloat = 0
     var circleChaseEnergy: CGFloat = 0
+    var bankAngle: CGFloat = 0, targetBankAngle: CGFloat = 0
+    var squashVal: CGFloat = 0, squashVel: CGFloat = 0
     var lastTickTime: CFTimeInterval = CACurrentMediaTime()
     var animFrame: CGFloat = 0, idleSec: CGFloat = 0
     var pounceProgress: CGFloat = 0, pounceCooldown: CGFloat = 0
@@ -304,10 +319,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if abs(dx) < 0.01 && abs(dyDown) < 0.01 { return }
         var tYaw = atan2(dyDown, -dx) * 180.0 / .pi
         if tYaw < 0 { tYaw += 360 }
+        let prev = catYaw
         catYaw = instant ? smoothTurn(catYaw, tYaw, 0.28, 7.5) : smoothTurn(catYaw, tYaw, 0.11, 3.6)
+        let dYaw = angleDiff(prev, catYaw)
+        if state == .walk || state == .roam || state == .goSleepCorner {
+            targetBankAngle = max(-4.5, min(4.5, -dYaw * 1.15))
+        }
     }
 
     func spawnHearts(_ count: Int) {
+        squashVel = -1.25
         for _ in 0..<count {
             petView.hearts.append(HeartParticle(
                 x: CGFloat.random(in: -17...17), y: CGFloat.random(in: 0...8),
@@ -325,6 +346,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if pounceCooldown > 0 { pounceCooldown = max(0, pounceCooldown - dt) }
         if petCooldown > 0 { petCooldown = max(0, petCooldown - dt) }
         petView.fxClock += dt
+        targetBankAngle = 0
+        if abs(squashVal) > 0.0008 || abs(squashVel) > 0.008 {
+            squashVel += (-150.0 * squashVal - 14.0 * squashVel) * dt
+            squashVal = max(-0.095, min(0.095, squashVal + squashVel * dt))
+        } else {
+            squashVal = 0; squashVel = 0
+        }
 
         for i in stride(from: petView.hearts.count - 1, through: 0, by: -1) {
             petView.hearts[i].life += dt
@@ -374,8 +402,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 velX = 0; velY = 0
                 state = .cornerSleep
-                animFrame = (animFrame + dt * 2.0).truncatingRemainder(dividingBy: 4)
+                animFrame = (animFrame + dt * 3.2).truncatingRemainder(dividingBy: 8)
             }
+            bankAngle += (targetBankAngle - bankAngle) * (1.0 - exp(-dt * 10.0))
             renderFrame()
             return
         }
@@ -413,8 +442,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if state != .dizzy {
                 idleSec = 0; idleActionTimer = CGFloat.random(in: 10...18)
                 if state == .swat { queuedSwat = true }
-                else if dist <= 95 { facePoint(dx, dyDown, instant: true); state = .swat; swatProgress = 0; queuedSwat = false }
+                else if dist <= 95 { facePoint(dx, dyDown, instant: true); squashVel = 1.05; state = .swat; swatProgress = 0; queuedSwat = false }
                 else if pounceCooldown <= 0 && state != .pounce {
+                    squashVel = 1.20
                     state = .pounce; pounceProgress = 0; pounceCooldown = 1.4
                     pounceDirX = dx / max(1, dist); pounceDirY = dyUp / max(1, dist)
                 }
@@ -428,15 +458,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         switch state {
         case .dizzy:
-            dizzyTimer -= dt; animFrame = (animFrame + dt * 10).truncatingRemainder(dividingBy: 6)
+            dizzyTimer -= dt; animFrame = (animFrame + dt * 12).truncatingRemainder(dividingBy: 8)
             if dizzyTimer <= 0 { state = .sit; idleSec = 0 }
         case .scrollRoll:
-            rollTimer -= dt; animFrame = (animFrame + dt * 15).truncatingRemainder(dividingBy: 6)
-            if rollTimer <= 0 { state = dist > startWalk ? .walk : .sit; animFrame = 0 }
+            rollTimer -= dt; animFrame = (animFrame + dt * 18).truncatingRemainder(dividingBy: 8)
+            if rollTimer <= 0 { squashVel = -1.15; state = dist > startWalk ? .walk : .sit; animFrame = 0 }
         case .swat:
             swatProgress += dt * 3.3
             if swatProgress >= 1 {
-                if queuedSwat && dist <= 105 { queuedSwat = false; facePoint(dx, dyDown, instant: true); swatProgress = 0 }
+                if queuedSwat && dist <= 105 { queuedSwat = false; facePoint(dx, dyDown, instant: true); squashVel = 0.95; swatProgress = 0 }
                 else { queuedSwat = false; state = dist > startWalk ? .walk : .sit; animFrame = 0 }
             }
         case .pounce:
@@ -447,7 +477,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 velX = pounceDirX * sp; velY = pounceDirY * sp
                 catX += velX * dt; catY += velY * dt
             } else { velX *= 0.8; velY *= 0.8 }
-            if pounceProgress >= 1 { state = dist > stopWalk + 8 ? .walk : .sit; animFrame = 0 }
+            if pounceProgress >= 1 { squashVel = -1.45; state = dist > stopWalk + 8 ? .walk : .sit; animFrame = 0 }
         case .stretch:
             velX = 0; velY = 0
             actionProgress += dt * 0.65
@@ -512,15 +542,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 } else if idleSec > 7 {
                     if state != .loaf { state = .loaf; animFrame = 0 }
-                    animFrame = (animFrame + dt * 2.4).truncatingRemainder(dividingBy: 4)
+                    animFrame = (animFrame + dt * 3.6).truncatingRemainder(dividingBy: 8)
                 } else {
                     if state != .sit { state = .sit; animFrame = 0 }
-                    animFrame = (animFrame + dt * 5.2).truncatingRemainder(dividingBy: 6)
+                    animFrame = (animFrame + dt * 6.8).truncatingRemainder(dividingBy: 8)
                 }
             }
         default: break
         }
 
+        bankAngle += (targetBankAngle - bankAngle) * (1.0 - exp(-dt * 10.0))
+        if abs(bankAngle) < 0.05 && abs(targetBankAngle) < 0.05 { bankAngle = 0 }
         renderFrame()
     }
 
@@ -530,19 +562,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         var row = 0, col = 0
         switch state {
         case .walk, .roam, .goSleepCorner: row = dir16; col = Int(animFrame) % 8
-        case .pounce: row = 16 + dir16; col = min(5, max(0, Int(pounceProgress * 6)))
-        case .sit: row = 32 + dir16; col = Int(animFrame) % 6
-        case .loaf, .cornerSleep: row = 48 + dir8; col = Int(animFrame) % 4
-        case .swat: row = 56 + dir16; col = min(5, max(0, Int(swatProgress * 6)))
-        case .stretch: row = 72 + dir8; col = min(5, max(0, Int(actionProgress * 6)))
-        case .groom: row = 80 + dir8; col = Int(actionProgress * 12) % 6
-        case .scrollRoll: row = 88 + dir8; col = Int(animFrame) % 6
-        case .dizzy: row = 96 + dir8; col = Int(animFrame) % 6
+        case .pounce: row = 16 + dir16; col = min(7, max(0, Int(pounceProgress * 8)))
+        case .sit: row = 32 + dir16; col = Int(animFrame) % 8
+        case .loaf, .cornerSleep: row = 48 + dir8; col = Int(animFrame) % 8
+        case .swat: row = 56 + dir16; col = min(7, max(0, Int(swatProgress * 8)))
+        case .stretch: row = 72 + dir8; col = min(7, max(0, Int(actionProgress * 8)))
+        case .groom: row = 80 + dir8; col = Int(actionProgress * 16) % 8
+        case .scrollRoll: row = 88 + dir8; col = Int(animFrame) % 8
+        case .dizzy: row = 96 + dir8; col = Int(animFrame) % 8
         }
 
         petView.row = row
         petView.col = col
         petView.state = state
+        petView.bankAngle = bankAngle
+        petView.squashVal = squashVal
         window.setFrameOrigin(NSPoint(x: catX - displaySize * 0.5, y: catY - displaySize * 0.38))
         petView.needsDisplay = true
     }

@@ -74,6 +74,13 @@ public class Cat3DCompanionPro : Form {
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+    [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
+    [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint uPeriod);
+    [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint uPeriod);
+
+    public static void EnableCrispDpi() {
+        try { SetProcessDPIAware(); } catch {}
+    }
 
     private class HeartParticle { public float x, y, vx, vy, life, maxLife, scale, phase; }
 
@@ -106,10 +113,15 @@ public class Cat3DCompanionPro : Form {
     private float catX, catY, catYaw = 45.0f;
     private float velX = 0.0f, velY = 0.0f;
     private float circleChaseEnergy = 0.0f;
+    private float bankAngle = 0.0f, targetBankAngle = 0.0f;
+    private float squashVal = 0.0f, squashVel = 0.0f;
+    private bool hiResTimer = false;
     private Stopwatch frameWatch = new Stopwatch();
     private Bitmap frameBuf = null;
     private Graphics frameGfx = null;
     private int frameBufSize = 0;
+    private int lastRow = -1, lastCol = -1, lastSz = -1, lastTiltQ = 999, lastSquashQ = 999;
+    private int lastWinLeft = int.MinValue, lastWinTop = int.MinValue;
     private float animFrame = 0.0f, idleSec = 0.0f;
     private float pounceProgress = 0.0f, pounceCooldown = 0.0f;
     private float swatProgress = 0.0f;
@@ -185,8 +197,10 @@ public class Cat3DCompanionPro : Form {
             mouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, GetModuleHandle(curModule.ModuleName), 0);
         }
 
+        try { timeBeginPeriod(1); hiResTimer = true; } catch {}
+
         timer = new Timer();
-        timer.Interval = 16; // 60 FPS silky-smooth!
+        timer.Interval = 15; // True rock-solid 60 FPS with 1ms Windows multimedia timer!
         timer.Tick += OnTick;
         frameWatch.Start();
         timer.Start();
@@ -219,6 +233,7 @@ public class Cat3DCompanionPro : Form {
         Bitmap prev = this.atlas;
         this.atlas = next;
         this.currentSkin = skin;
+        this.lastRow = -1;
         if (prev != null) prev.Dispose();
         try { File.WriteAllText(skinPrefFile, skin); } catch {}
         UpdateSkinChecks();
@@ -414,6 +429,7 @@ public class Cat3DCompanionPro : Form {
 
     protected override void OnFormClosed(FormClosedEventArgs e) {
         if (timer != null) timer.Stop();
+        if (hiResTimer) { try { timeEndPeriod(1); } catch {} hiResTimer = false; }
         if (mouseHook != IntPtr.Zero) { UnhookWindowsHookEx(mouseHook); mouseHook = IntPtr.Zero; }
         UnregisterHotKey(this.Handle, HOTKEY_ID);
         if (tray != null) { tray.Visible = false; tray.Dispose(); }
@@ -436,11 +452,21 @@ public class Cat3DCompanionPro : Form {
         if (Math.Abs(dx) < 0.01f && Math.Abs(dy) < 0.01f) return;
         float tYaw = (float)(Math.Atan2(dy, -dx) * 180.0 / Math.PI);
         if (tYaw < 0) tYaw += 360.0f;
+        float prevYaw = catYaw;
         // Graceful 3D rotational inertia: ~215 deg/sec normal, ~360 deg/sec on click swat!
         catYaw = fast ? SmoothTurn(catYaw, tYaw, 0.28f, 7.5f) : SmoothTurn(catYaw, tYaw, 0.11f, 3.6f);
+        float dYaw = AngleDiff(prevYaw, catYaw);
+        if (state == CatState.Walk || state == CatState.Roam || state == CatState.GoSleepCorner) {
+            targetBankAngle = Math.Max(-4.5f, Math.Min(4.5f, -dYaw * 1.15f));
+        }
+    }
+
+    private void TriggerBounce(float impulse) {
+        squashVel = impulse;
     }
 
     private void SpawnHearts(int count) {
+        TriggerBounce(-1.25f);
         for (int i = 0; i < count; i++) {
             hearts.Add(new HeartParticle {
                 x = (float)(rng.NextDouble() * 34.0 - 17.0),
@@ -471,6 +497,15 @@ public class Cat3DCompanionPro : Form {
         if (pounceCooldown > 0) pounceCooldown = Math.Max(0, pounceCooldown - dt);
         if (petCooldown > 0) petCooldown = Math.Max(0, petCooldown - dt);
         fxClock += dt;
+        targetBankAngle = 0.0f;
+
+        // Damped spring for cute squash & stretch micro-bounce
+        if (Math.Abs(squashVal) > 0.0008f || Math.Abs(squashVel) > 0.008f) {
+            squashVel += (-150.0f * squashVal - 14.0f * squashVel) * dt;
+            squashVal = Math.Max(-0.095f, Math.Min(0.095f, squashVal + squashVel * dt));
+        } else {
+            squashVal = 0.0f; squashVel = 0.0f;
+        }
 
         for (int i = hearts.Count - 1; i >= 0; i--) {
             var h = hearts[i];
@@ -526,8 +561,9 @@ public class Cat3DCompanionPro : Form {
             } else {
                 velX = 0.0f; velY = 0.0f;
                 state = CatState.CornerSleep;
-                animFrame = (animFrame + dt * 2.0f) % 4.0f;
+                animFrame = (animFrame + dt * 3.2f) % 8.0f;
             }
+            bankAngle += (targetBankAngle - bankAngle) * (1.0f - (float)Math.Exp(-dt * 10.0f));
             RenderFromAtlas();
             return;
         }
@@ -582,8 +618,10 @@ public class Cat3DCompanionPro : Form {
                 queuedSwat = true;
             } else if (dist <= 95.0f) {
                 FacePoint(dx, dy, true);
+                TriggerBounce(1.05f);
                 state = CatState.Swat; swatProgress = 0.0f; queuedSwat = false;
             } else if (pounceCooldown <= 0 && state != CatState.Pounce) {
+                TriggerBounce(1.20f);
                 StartPounce(dx, dy, dist);
             }
         }
@@ -596,17 +634,17 @@ public class Cat3DCompanionPro : Form {
 
         if (state == CatState.Dizzy) {
             dizzyTimer -= dt;
-            animFrame = (animFrame + dt * 10.0f) % 6.0f;
+            animFrame = (animFrame + dt * 12.0f) % 8.0f;
             if (dizzyTimer <= 0.0f) { state = CatState.Sit; idleSec = 0.0f; }
         } else if (state == CatState.ScrollRoll) {
             rollTimer -= dt;
-            animFrame = (animFrame + dt * 15.0f) % 6.0f;
-            if (rollTimer <= 0.0f) { state = dist > START_WALK_DIST ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
+            animFrame = (animFrame + dt * 18.0f) % 8.0f;
+            if (rollTimer <= 0.0f) { TriggerBounce(-1.15f); state = dist > START_WALK_DIST ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
         } else if (state == CatState.Swat) {
             swatProgress += dt * 3.3f;
             if (swatProgress >= 1.0f) {
                 if (queuedSwat && dist <= 105.0f) {
-                    queuedSwat = false; FacePoint(dx, dy, true); swatProgress = 0.0f;
+                    queuedSwat = false; FacePoint(dx, dy, true); TriggerBounce(0.95f); swatProgress = 0.0f;
                 } else {
                     queuedSwat = false; state = dist > START_WALK_DIST ? CatState.Walk : CatState.Sit; animFrame = 0.0f;
                 }
@@ -621,7 +659,7 @@ public class Cat3DCompanionPro : Form {
             } else {
                 velX *= 0.8f; velY *= 0.8f;
             }
-            if (pounceProgress >= 1.0f) { state = dist > STOP_WALK_DIST + 8.0f ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
+            if (pounceProgress >= 1.0f) { TriggerBounce(-1.45f); state = dist > STOP_WALK_DIST + 8.0f ? CatState.Walk : CatState.Sit; animFrame = 0.0f; }
         } else if (state == CatState.Stretch) {
             velX = 0.0f; velY = 0.0f;
             actionProgress += dt * 0.65f;
@@ -693,13 +731,16 @@ public class Cat3DCompanionPro : Form {
                     }
                 } else if (idleSec > 7.0f) {
                     if (state != CatState.Loaf) { state = CatState.Loaf; animFrame = 0.0f; }
-                    animFrame = (animFrame + dt * 2.4f) % 4.0f;
+                    animFrame = (animFrame + dt * 3.6f) % 8.0f;
                 } else {
                     if (state != CatState.Sit) { state = CatState.Sit; animFrame = 0.0f; }
-                    animFrame = (animFrame + dt * 5.2f) % 6.0f;
+                    animFrame = (animFrame + dt * 6.8f) % 8.0f;
                 }
             }
         }
+
+        bankAngle += (targetBankAngle - bankAngle) * (1.0f - (float)Math.Exp(-dt * 10.0f));
+        if (Math.Abs(bankAngle) < 0.05f && Math.Abs(targetBankAngle) < 0.05f) bankAngle = 0.0f;
 
         RenderFromAtlas();
     }
@@ -738,24 +779,39 @@ public class Cat3DCompanionPro : Form {
         if (state == CatState.Walk || state == CatState.Roam || state == CatState.GoSleepCorner) {
             row = dir16; col = ((int)animFrame) % 8;
         } else if (state == CatState.Pounce) {
-            row = 16 + dir16; col = Math.Min(5, Math.Max(0, (int)(pounceProgress * 6.0f)));
+            row = 16 + dir16; col = Math.Min(7, Math.Max(0, (int)(pounceProgress * 8.0f)));
         } else if (state == CatState.Sit) {
-            row = 32 + dir16; col = ((int)animFrame) % 6;
+            row = 32 + dir16; col = ((int)animFrame) % 8;
         } else if (state == CatState.Loaf || state == CatState.CornerSleep) {
-            row = 48 + dir8; col = ((int)animFrame) % 4;
+            row = 48 + dir8; col = ((int)animFrame) % 8;
         } else if (state == CatState.Swat) {
-            row = 56 + dir16; col = Math.Min(5, Math.Max(0, (int)(swatProgress * 6.0f)));
+            row = 56 + dir16; col = Math.Min(7, Math.Max(0, (int)(swatProgress * 8.0f)));
         } else if (state == CatState.Stretch) {
-            row = 72 + dir8; col = Math.Min(5, Math.Max(0, (int)(actionProgress * 6.0f)));
+            row = 72 + dir8; col = Math.Min(7, Math.Max(0, (int)(actionProgress * 8.0f)));
         } else if (state == CatState.Groom) {
-            row = 80 + dir8; col = ((int)(actionProgress * 12.0f)) % 6;
+            row = 80 + dir8; col = ((int)(actionProgress * 16.0f)) % 8;
         } else if (state == CatState.ScrollRoll) {
-            row = 88 + dir8; col = ((int)animFrame) % 6;
+            row = 88 + dir8; col = ((int)animFrame) % 8;
         } else { // Dizzy
-            row = 96 + dir8; col = ((int)animFrame) % 6;
+            row = 96 + dir8; col = ((int)animFrame) % 8;
         }
 
         int sz = displaySize;
+        int winLeft = (int)Math.Round(catX - sz * 0.5f);
+        int winTop  = (int)Math.Round(catY - sz * 0.62f) - HEADROOM;
+        int tiltQ   = (int)Math.Round(bankAngle * 4.0f);
+        int squashQ = (int)Math.Round(squashVal * 200.0f);
+        bool hasFx  = (hearts.Count > 0) || (state == CatState.Dizzy) || (state == CatState.CornerSleep);
+
+        // Zero-redraw fast path: if sprite frame & transform didn't change, just reposition window!
+        if (!hasFx && row == lastRow && col == lastCol && sz == lastSz && tiltQ == lastTiltQ && squashQ == lastSquashQ && IsWindowVisible(this.Handle)) {
+            if (winLeft != lastWinLeft || winTop != lastWinTop) {
+                SetWindowPos(this.Handle, new IntPtr(-1), winLeft, winTop, 0, 0, 0x0001 | 0x0010);
+                lastWinLeft = winLeft; lastWinTop = winTop;
+            }
+            return;
+        }
+
         int bmpW = sz, bmpH = sz + HEADROOM;
         if (frameBuf == null || frameBufSize != sz) {
             if (frameGfx != null) frameGfx.Dispose();
@@ -764,12 +820,26 @@ public class Cat3DCompanionPro : Form {
             frameGfx = Graphics.FromImage(frameBuf);
             frameGfx.InterpolationMode = InterpolationMode.HighQualityBicubic;
             frameGfx.SmoothingMode = SmoothingMode.AntiAlias;
+            frameGfx.PixelOffsetMode = PixelOffsetMode.HighQuality;
             frameBufSize = sz;
         }
         Graphics g = frameGfx;
         g.Clear(Color.Transparent);
 
-        g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+        // Apply subtle banking lean into curves & squash-stretch bounce anchored at paws!
+        if (tiltQ != 0 || squashQ != 0) {
+            var saved = g.Save();
+            float pivotX = sz * 0.5f;
+            float pivotY = HEADROOM + sz * 0.86f;
+            g.TranslateTransform(pivotX, pivotY);
+            if (tiltQ != 0) g.RotateTransform(bankAngle);
+            if (squashQ != 0) g.ScaleTransform(1.0f - squashVal, 1.0f + squashVal);
+            g.TranslateTransform(-pivotX, -pivotY);
+            g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+            g.Restore(saved);
+        } else {
+            g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+        }
 
         if (state == CatState.CornerSleep) {
             float zOff = (fxClock * 12.0f) % 24.0f;
@@ -796,7 +866,9 @@ public class Cat3DCompanionPro : Form {
             DrawHeart(g, sz * 0.5f + h.x, HEADROOM + sz * 0.22f + h.y, 13.0f * h.scale, Math.Max(0, Math.Min(255, alpha)));
         }
 
-        PushLayeredBitmap(frameBuf, (int)Math.Round(catX - sz * 0.5f), (int)Math.Round(catY - sz * 0.62f) - HEADROOM);
+        PushLayeredBitmap(frameBuf, winLeft, winTop);
+        lastRow = row; lastCol = col; lastSz = sz; lastTiltQ = tiltQ; lastSquashQ = squashQ;
+        lastWinLeft = winLeft; lastWinTop = winTop;
     }
 
     private void PushLayeredBitmap(Bitmap bitmap, int left, int top) {
@@ -824,5 +896,6 @@ public class Cat3DCompanionPro : Form {
 }
 "@
 
+[Cat3DCompanionPro]::EnableCrispDpi()
 $form = New-Object Cat3DCompanionPro($assetDir, $installDataDir)
 [System.Windows.Forms.Application]::Run($form)

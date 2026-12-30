@@ -59,13 +59,14 @@ def test_pet_atlases():
             if img.size != (EXPECTED_W, EXPECTED_H):
                 ok &= fail(f"{name}: expected size {(EXPECTED_W, EXPECTED_H)}, got {img.size}")
                 continue
-            # Verify every animation state band has visible non-transparent pixels
+            # Verify every animation state band has visible non-transparent pixels across full 8 columns
             alpha = img.getchannel("A")
             for state_name, row in STATE_SAMPLE_ROWS.items():
-                box = (0, row * EXPECTED_CELL, EXPECTED_CELL, (row + 1) * EXPECTED_CELL)
-                crop = alpha.crop(box)
-                if crop.getbbox() is None:
-                    ok &= fail(f"{name}: state '{state_name}' (row {row}, col 0) is completely empty!")
+                for sample_col in (0, 7):
+                    box = (sample_col * EXPECTED_CELL, row * EXPECTED_CELL, (sample_col + 1) * EXPECTED_CELL, (row + 1) * EXPECTED_CELL)
+                    crop = alpha.crop(box)
+                    if crop.getbbox() is None:
+                        ok &= fail(f"{name}: state '{state_name}' (row {row}, col {sample_col}) is completely empty!")
 
     for req in REQUIRED_PETS:
         if req not in found_ids:
