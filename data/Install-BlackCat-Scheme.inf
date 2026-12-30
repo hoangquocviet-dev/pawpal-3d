@@ -1,0 +1,47 @@
+[Version]
+signature="$CHICAGO$"
+
+[DefaultInstall]
+CopyFiles = Scheme.Cur
+AddReg    = Scheme.Reg
+
+[DestinationDirs]
+Scheme.Cur = 10,"%CUR_DIR%"
+
+[Scheme.Reg]
+HKCU,"Control Panel\Cursors\Schemes","%SCHEME_NAME%",,"%10%\%CUR_DIR%\%pointer%,%10%\%CUR_DIR%\%help%,%10%\%CUR_DIR%\%work%,%10%\%CUR_DIR%\%busy%,%10%\%CUR_DIR%\%cross%,%10%\%CUR_DIR%\%text%,%10%\%CUR_DIR%\%pen%,%10%\%CUR_DIR%\%unavail%,%10%\%CUR_DIR%\%vert%,%10%\%CUR_DIR%\%horz%,%10%\%CUR_DIR%\%dgn1%,%10%\%CUR_DIR%\%dgn2%,%10%\%CUR_DIR%\%move%,%10%\%CUR_DIR%\%alternate%,%10%\%CUR_DIR%\%link%"
+
+[Scheme.Cur]
+blackcat-arrow.ani
+blackcat-help.cur
+blackcat-wait.ani
+blackcat-cross.cur
+blackcat-ibeam.ani
+blackcat-pen.cur
+blackcat-no.cur
+blackcat-ns.cur
+blackcat-we.cur
+blackcat-nwse.cur
+blackcat-nesw.cur
+blackcat-move.cur
+blackcat-up.cur
+blackcat-hand.ani
+
+[Strings]
+CUR_DIR     = "Cursors\CuteBlackCat"
+SCHEME_NAME = "Cute Black Cat Animated"
+pointer     = "blackcat-arrow.ani"
+help        = "blackcat-help.cur"
+work        = "blackcat-wait.ani"
+busy        = "blackcat-wait.ani"
+cross       = "blackcat-cross.cur"
+text        = "blackcat-ibeam.ani"
+pen         = "blackcat-pen.cur"
+unavail     = "blackcat-no.cur"
+vert        = "blackcat-ns.cur"
+horz        = "blackcat-we.cur"
+dgn1        = "blackcat-nwse.cur"
+dgn2        = "blackcat-nesw.cur"
+move        = "blackcat-move.cur"
+alternate   = "blackcat-up.cur"
+link        = "blackcat-hand.ani"

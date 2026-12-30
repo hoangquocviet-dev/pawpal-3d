@@ -1,0 +1,25 @@
+﻿=================================================
+   BỘ MÈO 3D CHẠY THEO CHUỘT & CON TRỎ MÈO CUTE
+=================================================
+
+1. BẬT MÈO 3D CHẠY THEO CHUỘT (GIỐNG CLIP THREADS)
+   - Bấm đúp "Bat-Meo-Chay-Theo-Chuot.vbs" (chạy ngầm 100%, không hiện Terminal).
+   - Các tương tác đáng yêu của bé mèo:
+     + Di chuột: bé mèo 3D quay 360° chạy lon ton đuổi theo.
+     + Click gần: giơ chân đánh trọn từng phát vào đồ chơi con trỏ.
+     + Click xa / vẩy chuột nhanh: phóng người nhảy vồ.
+     + Xoa đầu: rê chuột lắc nhẹ qua lại trên người bé mèo -> bắn trái tim hồng bay lên!
+     + Để yên chuột: ngồi chớp mắt, cuộn tròn ngủ, thỉnh thoảng tự vươn vai duỗi lưng,
+       liếm chân rửa mặt, hoặc đi dạo sang góc khác quanh chuột.
+
+2. TÙY CHỈNH NGAY TRÊN KHAY HỆ THỐNG (CHUỘT PHẢI ICON ĐẦU MÈO GÓC PHẢI TASKBAR)
+   - Chế độ Tập trung (Cho mèo ra góc ngủ): bé tự chạy xuống góc dưới thanh Taskbar nằm ngủ
+     và trả lại mũi tên mặc định; bấm bỏ tích để gọi bé dậy chơi tiếp!
+   - Đổi giống mèo 3D: Mèo Đen / Mèo Trắng / Mèo Cam / Mèo Xám Anh (tự nhớ).
+   - Đổi đồ chơi con trỏ: Chấm Đen / Chấm Laser Đỏ / Con Cá Nhỏ / Cuộn Len Hồng / Mũi tên Windows.
+   - Kích thước bé mèo: 48px / 64px / 84px / 108px / 140px (tự nhớ).
+   - Tự khởi động cùng Windows: tích chọn để tự bật mỗi khi mở máy.
+
+3. KHÔI PHỤC MẶC ĐỊNH & MANG SANG MÁY KHÁC
+   - Tắt bé mèo & về chuột mặc định Windows: bấm đúp "Khoi-Phuc-Mac-Dinh.vbs".
+   - Mang sang máy Windows khác: gửi file "Cute-Cat-Cursor-Portable.zip" -> giải nén -> chạy ".vbs".

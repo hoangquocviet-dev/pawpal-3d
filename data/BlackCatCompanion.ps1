@@ -1,0 +1,709 @@
+﻿# 3D Cat Desktop Companion Pro — 4 Skins, 5 Sizes, Focus Mode, Petting Hearts, 4 Cursor Toys, Autostart!
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+$dataDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$installDataDir = Join-Path (Join-Path $env:LOCALAPPDATA "CuteCatCursor") "data"
+New-Item -ItemType Directory -Path $installDataDir -Force | Out-Null
+
+# Sync atlases, toys & helper scripts to %LOCALAPPDATA%\CuteCatCursor\data so Autostart & Toys always work!
+foreach ($f in @(
+    "cat3d-black.png","cat3d-white.png","cat3d-orange.png","cat3d-gray.png",
+    "dot-arrow.cur","toy-laser.cur","toy-fish.cur","toy-yarn.cur",
+    "apply-dot-cursor.ps1","restore-default-cursor.ps1","BlackCatCompanion.ps1"
+)) {
+    $srcF = Join-Path $dataDir $f
+    $dstF = Join-Path $installDataDir $f
+    if ((Test-Path $srcF) -and ($srcF -ne $dstF)) {
+        Copy-Item -Path $srcF -Destination $dstF -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$assetDir = if (Test-Path (Join-Path $dataDir "cat3d-black.png")) { $dataDir } else { $installDataDir }
+if (-not (Test-Path (Join-Path $assetDir "cat3d-black.png"))) {
+    [System.Windows.Forms.MessageBox]::Show("Không tìm thấy file dữ liệu mèo 3D (cat3d-black.png)!", "Mèo 3D")
+    exit 1
+}
+
+# Single-instance guard
+$pidFile = Join-Path $env:TEMP "cute-blackcat-companion.pid"
+if (Test-Path $pidFile) {
+    $oldPid = (Get-Content $pidFile -ErrorAction SilentlyContinue).Trim()
+    if ($oldPid -and $oldPid -ne $PID.ToString()) {
+        Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
+    }
+}
+[System.IO.File]::WriteAllText($pidFile, $PID.ToString())
+
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+public class Cat3DCompanionPro : Form {
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; public POINT(int x, int y) { this.x = x; this.y = y; } }
+    [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int cx, cy; public SIZE(int cx, int cy) { this.cx = cx; this.cy = cy; } }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] public struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pprSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll", SetLastError = true)] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern bool DeleteObject(IntPtr hObject);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+
+    private class HeartParticle {
+        public float x, y, vx, vy, life, maxLife, scale, phase;
+    }
+
+    private const int CELL = 84;
+    private const int HEADROOM = 44; // Space above cat for floating petting hearts & sleepy z
+    private string assetDir;
+    private string installDataDir;
+    private string skinPrefFile, sizePrefFile, toyPrefFile;
+    private string startupVbsPath;
+    private string currentSkin = "black";
+    private string currentToy = "dot";
+    private Bitmap atlas;
+    private int displaySize = 108;
+    private bool focusMode = false;
+    private Timer timer;
+    private NotifyIcon tray;
+
+    private ToolStripMenuItem miBlack, miWhite, miOrange, miGray, miAutostart, miFocus;
+    private ToolStripMenuItem miSz48, miSz64, miSz84, miSz108, miSz140;
+    private ToolStripMenuItem miToyDot, miToyLaser, miToyFish, miToyYarn, miToyDefault;
+
+    // Physics, hysteresis, swat-queue, petting & focus corner sleep
+    private float catX, catY;
+    private float catYaw = 45.0f;
+    private float animFrame = 0.0f;
+    private float idleSec = 0.0f;
+    private float pounceProgress = 0.0f;
+    private float pounceCooldown = 0.0f;
+    private float swatProgress = 0.0f;
+    private bool queuedSwat = false;
+    private float actionProgress = 0.0f;
+    private float pounceDirX = 1.0f, pounceDirY = 0.0f;
+    private bool wasLeftDown = false;
+
+    // Petting state & floating hearts
+    private float petEnergy = 0.0f;
+    private float petCooldown = 0.0f;
+    private float zAnim = 0.0f;
+    private List<HeartParticle> hearts = new List<HeartParticle>();
+
+    private Random rng = new Random();
+    private float idleActionTimer = 10.0f;
+    private float roamTargetX = 0.0f, roamTargetY = 0.0f;
+    private Point lastCursorPos;
+
+    private enum CatState { Walk, Pounce, Sit, Loaf, Swat, Roam, Stretch, Groom, GoSleepCorner, CornerSleep }
+    private CatState state = CatState.Sit;
+
+    public Cat3DCompanionPro(string assetDir, string installDataDir) {
+        this.assetDir = assetDir;
+        this.installDataDir = installDataDir;
+        string prefDir = Path.GetDirectoryName(installDataDir);
+        this.skinPrefFile = Path.Combine(prefDir, "skin.txt");
+        this.sizePrefFile = Path.Combine(prefDir, "size.txt");
+        this.toyPrefFile  = Path.Combine(prefDir, "toy.txt");
+        this.startupVbsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "CuteCat3DCompanion.vbs");
+
+        if (File.Exists(skinPrefFile)) {
+            string s = File.ReadAllText(skinPrefFile).Trim().ToLower();
+            if (s == "black" || s == "white" || s == "orange" || s == "gray") currentSkin = s;
+        }
+        if (File.Exists(sizePrefFile)) {
+            int savedSz;
+            if (int.TryParse(File.ReadAllText(sizePrefFile).Trim(), out savedSz) && (savedSz == 48 || savedSz == 64 || savedSz == 84 || savedSz == 108 || savedSz == 140)) {
+                displaySize = savedSz;
+            }
+        }
+        if (File.Exists(toyPrefFile)) {
+            string t = File.ReadAllText(toyPrefFile).Trim().ToLower();
+            if (t == "dot" || t == "laser" || t == "fish" || t == "yarn" || t == "default") currentToy = t;
+        }
+
+        LoadSkin(currentSkin);
+        ApplyToyCursor(currentToy, false);
+
+        this.FormBorderStyle = FormBorderStyle.None;
+        this.ShowInTaskbar = false;
+        this.TopMost = true;
+        this.StartPosition = FormStartPosition.Manual;
+        this.Size = new Size(displaySize, displaySize + HEADROOM);
+
+        Point p = Cursor.Position;
+        lastCursorPos = p;
+        catX = p.X - 36;
+        catY = p.Y + 6;
+        idleActionTimer = 9.0f + (float)rng.NextDouble() * 7.0f;
+
+        BuildTrayMenu();
+
+        timer = new Timer();
+        timer.Interval = 25; // 40 FPS
+        timer.Tick += OnTick;
+        timer.Start();
+    }
+
+    private void LoadSkin(string skin) {
+        string path = Path.Combine(assetDir, "cat3d-" + skin + ".png");
+        if (!File.Exists(path)) path = Path.Combine(assetDir, "cat3d-black.png");
+        Bitmap next = new Bitmap(path);
+        Bitmap prev = this.atlas;
+        this.atlas = next;
+        this.currentSkin = skin;
+        if (prev != null) prev.Dispose();
+        try { File.WriteAllText(skinPrefFile, skin); } catch {}
+        UpdateSkinChecks();
+    }
+
+    private void ApplyToyCursor(string toy, bool savePref) {
+        if (savePref) {
+            currentToy = toy;
+            try { File.WriteAllText(toyPrefFile, toy); } catch {}
+        }
+        try {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors", true)) {
+                if (key != null) {
+                    if (toy == "default") {
+                        string winCur = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Cursors");
+                        key.SetValue("Arrow", Path.Combine(winCur, "aero_arrow.cur"));
+                        key.SetValue("Hand",  Path.Combine(winCur, "aero_link.cur"));
+                    } else {
+                        string fname = "dot-arrow.cur";
+                        if (toy == "laser") fname = "toy-laser.cur";
+                        else if (toy == "fish") fname = "toy-fish.cur";
+                        else if (toy == "yarn") fname = "toy-yarn.cur";
+                        string curPath = Path.Combine(installDataDir, fname);
+                        if (!File.Exists(curPath)) curPath = Path.Combine(assetDir, fname);
+                        if (File.Exists(curPath)) {
+                            key.SetValue("Arrow", curPath);
+                            key.SetValue("Hand",  curPath);
+                        }
+                    }
+                }
+            }
+            SystemParametersInfo(0x0057, 0, IntPtr.Zero, 0x02);
+        } catch {}
+        UpdateToyChecks();
+    }
+
+    private void ToggleFocusMode() {
+        focusMode = !focusMode;
+        if (miFocus != null) miFocus.Checked = focusMode;
+        if (focusMode) {
+            // Return normal Windows arrow while sleeping in corner!
+            ApplyToyCursor("default", false);
+            state = CatState.GoSleepCorner;
+            animFrame = 0.0f;
+        } else {
+            // Wake up & restore chosen toy cursor!
+            ApplyToyCursor(currentToy, false);
+            state = CatState.Sit;
+            idleSec = 0.0f;
+            idleActionTimer = 10.0f;
+            SpawnHearts(2);
+        }
+    }
+
+    private void SetCatSize(int sz) {
+        displaySize = sz;
+        try { File.WriteAllText(sizePrefFile, sz.ToString()); } catch {}
+        UpdateSizeChecks();
+    }
+
+    private void UpdateSkinChecks() {
+        if (miBlack == null) return;
+        miBlack.Checked  = (currentSkin == "black");
+        miWhite.Checked  = (currentSkin == "white");
+        miOrange.Checked = (currentSkin == "orange");
+        miGray.Checked   = (currentSkin == "gray");
+    }
+
+    private void UpdateSizeChecks() {
+        if (miSz48 == null) return;
+        miSz48.Checked  = (displaySize == 48);
+        miSz64.Checked  = (displaySize == 64);
+        miSz84.Checked  = (displaySize == 84);
+        miSz108.Checked = (displaySize == 108);
+        miSz140.Checked = (displaySize == 140);
+    }
+
+    private void UpdateToyChecks() {
+        if (miToyDot == null) return;
+        miToyDot.Checked     = (currentToy == "dot");
+        miToyLaser.Checked   = (currentToy == "laser");
+        miToyFish.Checked    = (currentToy == "fish");
+        miToyYarn.Checked    = (currentToy == "yarn");
+        miToyDefault.Checked = (currentToy == "default");
+    }
+
+    private void ToggleAutostart() {
+        try {
+            if (File.Exists(startupVbsPath)) {
+                File.Delete(startupVbsPath);
+                miAutostart.Checked = false;
+            } else {
+                string targetPs1 = Path.Combine(installDataDir, "BlackCatCompanion.ps1");
+                string vbs = "Set sh = CreateObject(\"WScript.Shell\")\r\n" +
+                             "sh.Run \"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"\"" + targetPs1 + "\"\"\", 0, False\r\n";
+                File.WriteAllText(startupVbsPath, vbs);
+                miAutostart.Checked = true;
+            }
+        } catch {}
+    }
+
+    private void BuildTrayMenu() {
+        tray = new NotifyIcon();
+        tray.Icon = BuildTrayIcon();
+        tray.Text = "Mèo 3D Chạy Theo Chuột (Chuột phải để tùy chỉnh)";
+        tray.Visible = true;
+
+        ContextMenuStrip menu = new ContextMenuStrip();
+
+        miFocus = new ToolStripMenuItem("Chế độ Tập trung (Cho mèo ra góc ngủ)", null, (s, e) => ToggleFocusMode());
+        menu.Items.Add(miFocus);
+        menu.Items.Add(new ToolStripSeparator());
+
+        ToolStripMenuItem skinMenu = new ToolStripMenuItem("Đổi giống mèo 3D");
+        miBlack  = new ToolStripMenuItem("Mèo Đen (Mắt vàng)", null, (s, e) => LoadSkin("black"));
+        miWhite  = new ToolStripMenuItem("Mèo Trắng (Mắt xanh)", null, (s, e) => LoadSkin("white"));
+        miOrange = new ToolStripMenuItem("Mèo Cam (Mắt xanh lá)", null, (s, e) => LoadSkin("orange"));
+        miGray   = new ToolStripMenuItem("Mèo Xám Anh (Mắt vàng đồng)", null, (s, e) => LoadSkin("gray"));
+        skinMenu.DropDownItems.AddRange(new ToolStripItem[] { miBlack, miWhite, miOrange, miGray });
+        menu.Items.Add(skinMenu);
+        UpdateSkinChecks();
+
+        ToolStripMenuItem toyMenu = new ToolStripMenuItem("Đổi đồ chơi con trỏ");
+        miToyDot     = new ToolStripMenuItem("Chấm Đen tối giản (Threads)", null, (s, e) => { focusMode = false; miFocus.Checked = false; ApplyToyCursor("dot", true); });
+        miToyLaser   = new ToolStripMenuItem("Chấm Laser Đỏ", null, (s, e) => { focusMode = false; miFocus.Checked = false; ApplyToyCursor("laser", true); });
+        miToyFish    = new ToolStripMenuItem("Con Cá Nhỏ", null, (s, e) => { focusMode = false; miFocus.Checked = false; ApplyToyCursor("fish", true); });
+        miToyYarn    = new ToolStripMenuItem("Cuộn Len Hồng", null, (s, e) => { focusMode = false; miFocus.Checked = false; ApplyToyCursor("yarn", true); });
+        miToyDefault = new ToolStripMenuItem("Mũi tên Windows bình thường", null, (s, e) => ApplyToyCursor("default", true));
+        toyMenu.DropDownItems.AddRange(new ToolStripItem[] { miToyDot, miToyLaser, miToyFish, miToyYarn, new ToolStripSeparator(), miToyDefault });
+        menu.Items.Add(toyMenu);
+        UpdateToyChecks();
+
+        ToolStripMenuItem sizeMenu = new ToolStripMenuItem("Kích thước bé mèo");
+        miSz48  = new ToolStripMenuItem("Siêu nhỏ (48px)", null, (s, e) => SetCatSize(48));
+        miSz64  = new ToolStripMenuItem("Nhỏ (64px)", null, (s, e) => SetCatSize(64));
+        miSz84  = new ToolStripMenuItem("Vừa (84px)", null, (s, e) => SetCatSize(84));
+        miSz108 = new ToolStripMenuItem("To (108px - Mặc định)", null, (s, e) => SetCatSize(108));
+        miSz140 = new ToolStripMenuItem("Khổng lồ (140px)", null, (s, e) => SetCatSize(140));
+        sizeMenu.DropDownItems.AddRange(new ToolStripItem[] { miSz48, miSz64, miSz84, miSz108, miSz140 });
+        menu.Items.Add(sizeMenu);
+        UpdateSizeChecks();
+
+        miAutostart = new ToolStripMenuItem("Tự khởi động cùng Windows", null, (s, e) => ToggleAutostart());
+        miAutostart.Checked = File.Exists(startupVbsPath);
+        menu.Items.Add(miAutostart);
+
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Tắt Mèo 3D (giữ con trỏ hiện tại)", null, (s, e) => { this.Close(); });
+        menu.Items.Add("Tắt Mèo & Về chuột mặc định Windows", null, (s, e) => {
+            try {
+                string restoreScript = Path.Combine(assetDir, "restore-default-cursor.ps1");
+                if (File.Exists(restoreScript)) {
+                    var psi = new System.Diagnostics.ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + restoreScript + "\"");
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    System.Diagnostics.Process.Start(psi);
+                }
+            } catch {}
+            this.Close();
+        });
+
+        tray.ContextMenuStrip = menu;
+    }
+
+    private Icon BuildTrayIcon() {
+        using (Bitmap bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb))
+        using (Graphics g = Graphics.FromImage(bmp)) {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (SolidBrush blk = new SolidBrush(Color.FromArgb(20, 20, 26)))
+            using (SolidBrush gold = new SolidBrush(Color.FromArgb(245, 192, 40))) {
+                g.FillPolygon(blk, new Point[] { new Point(6, 15), new Point(7, 2), new Point(15, 10) });
+                g.FillPolygon(blk, new Point[] { new Point(26, 15), new Point(25, 2), new Point(17, 10) });
+                g.FillEllipse(blk, 5, 8, 22, 20);
+                g.FillEllipse(gold, 9, 14, 5, 5);
+                g.FillEllipse(gold, 18, 14, 5, 5);
+                g.FillEllipse(blk, 10.5f, 15.5f, 2.5f, 2.5f);
+                g.FillEllipse(blk, 19.5f, 15.5f, 2.5f, 2.5f);
+            }
+            return Icon.FromHandle(bmp.GetHicon());
+        }
+    }
+
+    protected override CreateParams CreateParams {
+        get {
+            CreateParams cp = base.CreateParams;
+            cp.ExStyle |= 0x80000 | 0x20 | 0x80 | 0x8 | 0x08000000;
+            return cp;
+        }
+    }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) {
+        if (timer != null) timer.Stop();
+        if (tray != null) { tray.Visible = false; tray.Dispose(); }
+        if (atlas != null) atlas.Dispose();
+        base.OnFormClosed(e);
+    }
+
+    private float AngleDiff(float a, float b) { return ((b - a + 540.0f) % 360.0f) - 180.0f; }
+    private float LerpAngle(float current, float target, float t) {
+        float next = current + AngleDiff(current, target) * t;
+        return (next % 360.0f + 360.0f) % 360.0f;
+    }
+
+    private void FacePoint(float dx, float dy, bool instant) {
+        if (Math.Abs(dx) < 0.01f && Math.Abs(dy) < 0.01f) return;
+        float tYaw = (float)(Math.Atan2(dy, -dx) * 180.0 / Math.PI);
+        if (tYaw < 0) tYaw += 360.0f;
+        catYaw = instant ? tYaw : LerpAngle(catYaw, tYaw, 0.30f);
+    }
+
+    private void SpawnHearts(int count) {
+        for (int i = 0; i < count; i++) {
+            hearts.Add(new HeartParticle {
+                x = (float)(rng.NextDouble() * 34.0 - 17.0),
+                y = 0.0f + (float)(rng.NextDouble() * 8.0),
+                vx = (float)(rng.NextDouble() * 14.0 - 7.0),
+                vy = -26.0f - (float)(rng.NextDouble() * 14.0),
+                life = 0.0f,
+                maxLife = 0.95f + (float)(rng.NextDouble() * 0.35f),
+                scale = 0.85f + (float)(rng.NextDouble() * 0.45f),
+                phase = (float)(rng.NextDouble() * Math.PI * 2.0)
+            });
+        }
+    }
+
+    private void StartPounce(float dx, float dy, float dist) {
+        state = CatState.Pounce;
+        idleSec = 0.0f;
+        pounceProgress = 0.0f;
+        pounceCooldown = 1.4f;
+        pounceDirX = dx / Math.Max(1.0f, dist);
+        pounceDirY = dy / Math.Max(1.0f, dist);
+    }
+
+    private void OnTick(object sender, EventArgs e) {
+        float dt = 0.025f;
+        if (pounceCooldown > 0) pounceCooldown = Math.Max(0, pounceCooldown - dt);
+        if (petCooldown > 0) petCooldown = Math.Max(0, petCooldown - dt);
+        zAnim += dt;
+
+        // Update floating heart particles
+        for (int i = hearts.Count - 1; i >= 0; i--) {
+            var h = hearts[i];
+            h.life += dt;
+            h.x += (h.vx + (float)Math.Sin(h.life * 6.0f + h.phase) * 10.0f) * dt;
+            h.y += h.vy * dt;
+            if (h.life >= h.maxLife) hearts.RemoveAt(i);
+        }
+
+        Point target = Cursor.Position;
+        float cursorMoved = (float)Math.Sqrt(Math.Pow(target.X - lastCursorPos.X, 2) + Math.Pow(target.Y - lastCursorPos.Y, 2));
+        lastCursorPos = target;
+
+        float dx = target.X - catX;
+        float dy = target.Y - catY;
+        float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+
+        // Petting detection! Gently rubbing cursor over the cat spawns floating pink hearts!
+        if (dist < displaySize * 0.46f && cursorMoved > 2.2f && cursorMoved < 45.0f) {
+            petEnergy += cursorMoved;
+            if (petEnergy >= 46.0f && petCooldown <= 0.0f) {
+                petEnergy = 0.0f;
+                petCooldown = 0.55f;
+                SpawnHearts(3);
+            }
+        } else {
+            petEnergy = Math.Max(0.0f, petEnergy - dt * 45.0f);
+        }
+
+        // Focus Mode: run to bottom-right corner above Taskbar and sleep peacefully!
+        if (focusMode) {
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            float sleepX = wa.Right - displaySize * 0.58f;
+            float sleepY = wa.Bottom - displaySize * 0.24f;
+            float sdx = sleepX - catX;
+            float sdy = sleepY - catY;
+            float sdist = (float)Math.Sqrt(sdx * sdx + sdy * sdy);
+            if (state == CatState.GoSleepCorner) {
+                if (sdist <= 8.0f) {
+                    catX = sleepX; catY = sleepY;
+                    catYaw = 60.0f; // cute angle facing into the desktop
+                    state = CatState.CornerSleep;
+                    animFrame = 0.0f;
+                } else {
+                    FacePoint(sdx, sdy, false);
+                    float sp = Math.Min(18.0f, Math.Max(5.5f, sdist * 0.14f));
+                    catX += (sdx / sdist) * sp;
+                    catY += (sdy / sdist) * sp;
+                    animFrame = (animFrame + dt * 13.0f) % 8.0f;
+                }
+            } else {
+                state = CatState.CornerSleep;
+                animFrame = (animFrame + dt * 1.2f) % 4.0f;
+            }
+            RenderFromAtlas();
+            return;
+        }
+
+        const float START_WALK_DIST = 58.0f;
+        const float STOP_WALK_DIST  = 28.0f;
+
+        bool leftDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+        if (leftDown && !wasLeftDown) {
+            idleSec = 0.0f;
+            idleActionTimer = 10.0f + (float)rng.NextDouble() * 8.0f;
+            if (state == CatState.Swat) {
+                queuedSwat = true;
+            } else if (dist <= 95.0f) {
+                FacePoint(dx, dy, true);
+                state = CatState.Swat;
+                swatProgress = 0.0f;
+                queuedSwat = false;
+            } else if (pounceCooldown <= 0 && state != CatState.Pounce) {
+                StartPounce(dx, dy, dist);
+            }
+        }
+        wasLeftDown = leftDown;
+
+        if ((state == CatState.Roam || state == CatState.Stretch || state == CatState.Groom) && (dist > START_WALK_DIST + 16.0f || cursorMoved > 16.0f)) {
+            state = dist > START_WALK_DIST ? CatState.Walk : CatState.Sit;
+            idleActionTimer = 10.0f + (float)rng.NextDouble() * 8.0f;
+        }
+
+        if (state == CatState.Swat) {
+            swatProgress += dt * 3.3f;
+            if (swatProgress >= 1.0f) {
+                if (queuedSwat && dist <= 105.0f) {
+                    queuedSwat = false;
+                    FacePoint(dx, dy, true);
+                    swatProgress = 0.0f;
+                } else {
+                    queuedSwat = false;
+                    state = dist > START_WALK_DIST ? CatState.Walk : CatState.Sit;
+                    animFrame = 0.0f;
+                }
+            }
+        } else if (state == CatState.Pounce) {
+            FacePoint(pounceDirX, pounceDirY, false);
+            pounceProgress += dt * 3.0f;
+            float leapSpeed = (float)Math.Sin(Math.Min(1.0f, pounceProgress) * Math.PI) * 16.5f;
+            if (dist > STOP_WALK_DIST) {
+                catX += pounceDirX * leapSpeed;
+                catY += pounceDirY * leapSpeed;
+            }
+            if (pounceProgress >= 1.0f) {
+                state = dist > STOP_WALK_DIST + 12.0f ? CatState.Walk : CatState.Sit;
+                animFrame = 0.0f;
+            }
+        } else if (state == CatState.Stretch) {
+            actionProgress += dt * 0.65f;
+            if (actionProgress >= 1.0f) {
+                state = CatState.Sit; idleSec = 0.0f;
+                idleActionTimer = 10.0f + (float)rng.NextDouble() * 9.0f;
+            }
+        } else if (state == CatState.Groom) {
+            actionProgress += dt * 0.48f;
+            if (actionProgress >= 1.0f) {
+                state = CatState.Sit; idleSec = 0.0f;
+                idleActionTimer = 10.0f + (float)rng.NextDouble() * 9.0f;
+            }
+        } else if (state == CatState.Roam) {
+            float rdx = roamTargetX - catX;
+            float rdy = roamTargetY - catY;
+            float rdist = (float)Math.Sqrt(rdx * rdx + rdy * rdy);
+            if (rdist <= 6.0f) {
+                state = CatState.Sit; idleSec = 0.0f;
+                idleActionTimer = 11.0f + (float)rng.NextDouble() * 9.0f;
+                animFrame = 0.0f;
+            } else {
+                FacePoint(rdx, rdy, false);
+                float rspeed = Math.Min(4.8f, Math.Max(2.2f, rdist * 0.10f));
+                catX += (rdx / rdist) * rspeed;
+                catY += (rdy / rdist) * rspeed;
+                animFrame = (animFrame + dt * 9.5f) % 8.0f;
+            }
+        } else if (state == CatState.Walk) {
+            if (dist <= STOP_WALK_DIST) {
+                state = CatState.Sit; idleSec = 0.0f; animFrame = 0.0f;
+            } else {
+                FacePoint(dx, dy, false);
+                float speed = Math.Min(21.0f, Math.Max(6.5f, (dist - STOP_WALK_DIST) * 0.19f));
+                catX += (dx / dist) * speed;
+                catY += (dy / dist) * speed;
+                animFrame = (animFrame + dt * (11.0f + speed * 0.45f)) % 8.0f;
+            }
+        } else {
+            if (dist > START_WALK_DIST) {
+                if (dist > 190.0f && pounceCooldown <= 0) {
+                    StartPounce(dx, dy, dist);
+                } else {
+                    state = CatState.Walk; idleSec = 0.0f;
+                    idleActionTimer = 10.0f + (float)rng.NextDouble() * 8.0f;
+                }
+            } else {
+                if (dist > 10.0f) {
+                    float tYaw = (float)(Math.Atan2(dy, -dx) * 180.0 / Math.PI);
+                    if (tYaw < 0) tYaw += 360.0f;
+                    if (Math.Abs(AngleDiff(catYaw, tYaw)) > 12.0f) {
+                        catYaw = LerpAngle(catYaw, tYaw, 0.18f);
+                    }
+                }
+                if (cursorMoved > 3.0f) {
+                    idleSec = 0.0f;
+                    if (state == CatState.Loaf) state = CatState.Sit;
+                } else {
+                    idleSec += dt;
+                    idleActionTimer -= dt;
+                }
+
+                if (idleActionTimer <= 0.0f && cursorMoved <= 2.0f) {
+                    double roll = rng.NextDouble();
+                    actionProgress = 0.0f;
+                    if (roll < 0.35) state = CatState.Stretch;
+                    else if (roll < 0.65) state = CatState.Groom;
+                    else {
+                        double a = rng.NextDouble() * Math.PI * 2.0;
+                        float rad = 38.0f + (float)rng.NextDouble() * 34.0f;
+                        roamTargetX = target.X + (float)Math.Cos(a) * rad;
+                        roamTargetY = target.Y + (float)Math.Sin(a) * rad;
+                        state = CatState.Roam;
+                        animFrame = 0.0f;
+                    }
+                } else if (idleSec > 7.0f) {
+                    if (state != CatState.Loaf) { state = CatState.Loaf; animFrame = 0.0f; }
+                    animFrame = (animFrame + dt * 1.4f) % 4.0f;
+                } else {
+                    if (state != CatState.Sit) { state = CatState.Sit; animFrame = 0.0f; }
+                    animFrame = (animFrame + dt * 2.2f) % 6.0f;
+                }
+            }
+        }
+
+        RenderFromAtlas();
+    }
+
+    private void DrawHeart(Graphics g, float cx, float cy, float size, int alpha) {
+        if (alpha <= 2) return;
+        using (GraphicsPath gp = new GraphicsPath()) {
+            float r = size * 0.5f;
+            gp.AddBezier(cx, cy + r * 0.9f, cx - r * 1.4f, cy + r * 0.1f, cx - r * 1.1f, cy - r * 1.1f, cx, cy - r * 0.35f);
+            gp.AddBezier(cx, cy - r * 0.35f, cx + r * 1.1f, cy - r * 1.1f, cx + r * 1.4f, cy + r * 0.1f, cx, cy + r * 0.9f);
+            using (SolidBrush br = new SolidBrush(Color.FromArgb(alpha, 255, 118, 158)))
+            using (Pen rim = new Pen(Color.FromArgb(Math.Min(255, alpha), 255, 255, 255), 1.4f)) {
+                g.FillPath(br, gp);
+                g.DrawPath(rim, gp);
+            }
+        }
+    }
+
+    private void RenderFromAtlas() {
+        int dir12 = ((int)Math.Round(catYaw / 30.0f)) % 12;
+        if (dir12 < 0) dir12 += 12;
+        int dir6 = ((int)Math.Round(catYaw / 60.0f)) % 6;
+        if (dir6 < 0) dir6 += 6;
+
+        int row = 0, col = 0;
+        if (state == CatState.Walk || state == CatState.Roam || state == CatState.GoSleepCorner) {
+            row = dir12; col = ((int)animFrame) % 8;
+        } else if (state == CatState.Pounce) {
+            row = 12 + dir12; col = Math.Min(5, Math.Max(0, (int)(pounceProgress * 6.0f)));
+        } else if (state == CatState.Sit) {
+            row = 24 + dir12; col = ((int)animFrame) % 6;
+        } else if (state == CatState.Loaf || state == CatState.CornerSleep) {
+            row = 36 + dir6; col = ((int)animFrame) % 4;
+        } else if (state == CatState.Swat) {
+            row = 42 + dir12; col = Math.Min(5, Math.Max(0, (int)(swatProgress * 6.0f)));
+        } else if (state == CatState.Stretch) {
+            row = 54 + dir6; col = Math.Min(5, Math.Max(0, (int)(actionProgress * 6.0f)));
+        } else {
+            row = 60 + dir6; col = ((int)(actionProgress * 12.0f)) % 6;
+        }
+
+        int sz = displaySize;
+        int bmpW = sz;
+        int bmpH = sz + HEADROOM;
+        using (Bitmap frame = new Bitmap(bmpW, bmpH, PixelFormat.Format32bppPArgb))
+        using (Graphics g = Graphics.FromImage(frame)) {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+
+            // Draw the 3D cat sprite in lower portion of bitmap
+            g.DrawImage(atlas, new Rectangle(0, HEADROOM, sz, sz), new Rectangle(col * CELL, row * CELL, CELL, CELL), GraphicsUnit.Pixel);
+
+            // Draw floating sleepy 'z' when in Focus Corner Sleep!
+            if (state == CatState.CornerSleep) {
+                float zOff = (zAnim * 12.0f) % 24.0f;
+                int zAlpha = (int)(210 * (1.0f - zOff / 24.0f));
+                using (Font f = new Font("Segoe UI", 10.0f, FontStyle.Bold))
+                using (SolidBrush zb = new SolidBrush(Color.FromArgb(Math.Max(0, zAlpha), 130, 140, 185))) {
+                    g.DrawString("z", f, zb, sz * 0.62f, HEADROOM + sz * 0.12f - zOff);
+                }
+            }
+
+            // Draw floating pastel-pink hearts when petted!
+            foreach (var h in hearts) {
+                float t = h.life / h.maxLife;
+                int alpha = (int)(245 * (1.0f - t * t));
+                float hx = sz * 0.5f + h.x;
+                float hy = HEADROOM + sz * 0.22f + h.y;
+                DrawHeart(g, hx, hy, 13.0f * h.scale, Math.Max(0, Math.Min(255, alpha)));
+            }
+
+            int left = (int)(catX - sz * 0.5f);
+            int top = (int)(catY - sz * 0.62f) - HEADROOM;
+            PushLayeredBitmap(frame, left, top);
+        }
+    }
+
+    private void PushLayeredBitmap(Bitmap bitmap, int left, int top) {
+        IntPtr screenDc = GetDC(IntPtr.Zero);
+        IntPtr memDc = CreateCompatibleDC(screenDc);
+        IntPtr hBitmap = IntPtr.Zero;
+        IntPtr oldBitmap = IntPtr.Zero;
+        try {
+            hBitmap = bitmap.GetHbitmap(Color.FromArgb(0));
+            oldBitmap = SelectObject(memDc, hBitmap);
+            SIZE size = new SIZE(bitmap.Width, bitmap.Height);
+            POINT pointSource = new POINT(0, 0);
+            POINT topPos = new POINT(left, top);
+            BLENDFUNCTION blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+            UpdateLayeredWindow(this.Handle, screenDc, ref topPos, ref size, memDc, ref pointSource, 0, ref blend, 2);
+            if (!IsWindowVisible(this.Handle)) {
+                ShowWindow(this.Handle, 8);
+                SetWindowPos(this.Handle, new IntPtr(-1), left, top, bitmap.Width, bitmap.Height, 0x0010 | 0x0040);
+            }
+        } finally {
+            ReleaseDC(IntPtr.Zero, screenDc);
+            if (hBitmap != IntPtr.Zero) { SelectObject(memDc, oldBitmap); DeleteObject(hBitmap); }
+            DeleteDC(memDc);
+        }
+    }
+}
+"@
+
+$form = New-Object Cat3DCompanionPro($assetDir, $installDataDir)
+[System.Windows.Forms.Application]::Run($form)
