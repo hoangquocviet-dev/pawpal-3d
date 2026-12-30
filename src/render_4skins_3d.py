@@ -516,7 +516,7 @@ def render_frame(skin_name, state, t, yaw_deg, res=104, out_size=84):
     _, d_fur, d_eyes = eval_scene(p_hit, pose, pet=skin_name)
     is_eye = hit & (d_eyes <= d_fur + 0.003)
 
-    eps = 0.006
+    eps = 0.004
     n = np.zeros_like(p_hit)
     if np.any(hit):
         ph = p_hit[hit]
@@ -611,68 +611,72 @@ def _job(args):
 
 def build_skin_atlas(skin_name, out_path, ex):
     t0 = time.time()
-    FRAME_SZ = 84
+    FRAME_SZ = 128
+    RENDER_RES = 160
     yaws12 = [i * 30 for i in range(12)]
     yaws6 = [i * 60 for i in range(6)]
-    # Rows (78 total):
-    #  0..11: walk (12x8)
-    # 12..23: pounce (12x6)
-    # 24..35: sit (12x6)
-    # 36..41: loaf (6x4)
-    # 42..53: swat (12x6)
-    # 54..59: stretch (6x6)
-    # 60..65: groom (6x6)
-    # 66..71: roll (6x6)  <- NEW: Scroll wheel somersault roll!
-    # 72..77: dizzy (6x6) <- NEW: Shake mouse dizzy tumble!
     atlas = Image.new("RGBA", (8 * FRAME_SZ, 78 * FRAME_SZ), (0, 0, 0, 0))
     jobs = []
     for r, yaw in enumerate(yaws12):
-        for c in range(8): jobs.append((skin_name, "walk", c / 8.0, yaw, 100, FRAME_SZ, r, c))
+        for c in range(8): jobs.append((skin_name, "walk", c / 8.0, yaw, RENDER_RES, FRAME_SZ, r, c))
     for r, yaw in enumerate(yaws12):
-        for c in range(6): jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, 100, FRAME_SZ, 12 + r, c))
+        for c in range(6): jobs.append((skin_name, "pounce", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 12 + r, c))
     for r, yaw in enumerate(yaws12):
-        for c in range(6): jobs.append((skin_name, "sit", c / 6.0, yaw, 100, FRAME_SZ, 24 + r, c))
+        for c in range(6): jobs.append((skin_name, "sit", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 24 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(4): jobs.append((skin_name, "loaf", c / 4.0, yaw, 100, FRAME_SZ, 36 + r, c))
+        for c in range(4): jobs.append((skin_name, "loaf", c / 4.0, yaw, RENDER_RES, FRAME_SZ, 36 + r, c))
     for r, yaw in enumerate(yaws12):
-        for c in range(6): jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, 100, FRAME_SZ, 42 + r, c))
+        for c in range(6): jobs.append((skin_name, "swat", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 42 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, 100, FRAME_SZ, 54 + r, c))
+        for c in range(6): jobs.append((skin_name, "stretch", (c + 0.5) / 6.0, yaw, RENDER_RES, FRAME_SZ, 54 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "groom", c / 6.0, yaw, 100, FRAME_SZ, 60 + r, c))
+        for c in range(6): jobs.append((skin_name, "groom", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 60 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "roll", c / 6.0, yaw, 100, FRAME_SZ, 66 + r, c))
+        for c in range(6): jobs.append((skin_name, "roll", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 66 + r, c))
     for r, yaw in enumerate(yaws6):
-        for c in range(6): jobs.append((skin_name, "dizzy", c / 6.0, yaw, 100, FRAME_SZ, 72 + r, c))
+        for c in range(6): jobs.append((skin_name, "dizzy", c / 6.0, yaw, RENDER_RES, FRAME_SZ, 72 + r, c))
 
     for r, c, f in ex.map(_job, jobs, chunksize=8):
         atlas.paste(f, (c * FRAME_SZ, r * FRAME_SZ))
     atlas.save(out_path, optimize=True)
-    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames) in {time.time() - t0:.1f}s", flush=True)
+    print(f"Saved {os.path.basename(out_path)} ({len(jobs)} frames @ 128px) in {time.time() - t0:.1f}s", flush=True)
 
 
 def render_preview():
+    # High-res 5-cat preview
+    audit5 = Image.new("RGBA", (920, 440), (246, 246, 248, 255))
+    ad5 = ImageDraw.Draw(audit5)
+    ad5.rectangle([0, 0, 920, 220], fill=(246, 246, 248, 255))
+    ad5.rectangle([0, 220, 920, 440], fill=(32, 34, 42, 255))
+    for i, (sk, label) in enumerate([
+        ("black", "Black"), ("siamese", "Siamese"), ("orange", "Ginger Tabby"),
+        ("white", "Calico Cream"), ("gray", "British Silver"),
+    ]):
+        x0 = 20 + i * 178
+        audit5.alpha_composite(render_frame(sk, "sit",  0.1,  125, res=220, out_size=148), (x0, 24))
+        ad5.text((x0 + 28, 184), label, fill=(40, 40, 48, 255))
+        audit5.alpha_composite(render_frame(sk, "walk", 0.25, 135, res=220, out_size=148), (x0, 244))
+    audit5.save(os.path.join(OUT_DIR, "audit-5skins-v2.png"))
+
+    # High-res new pets + Scroll/Dizzy preview
     audit = Image.new("RGBA", (960, 440), (246, 246, 248, 255))
     ad = ImageDraw.Draw(audit)
     ad.rectangle([0, 0, 960, 220], fill=(246, 246, 248, 255))
     ad.rectangle([0, 220, 960, 440], fill=(32, 34, 42, 255))
-
     samples = [
-        ("Shiba Inu",    render_frame("shiba",    "sit",   0.1,  125, res=140, out_size=142)),
-        ("Panda",        render_frame("panda",    "sit",   0.1,  125, res=140, out_size=142)),
-        ("Capybara",     render_frame("capybara", "sit",   0.1,  125, res=140, out_size=142)),
-        ("Scroll Roll",  render_frame("black",    "roll",  0.35, 135, res=140, out_size=142)),
-        ("Shake Dizzy!", render_frame("black",    "dizzy", 0.25, 120, res=140, out_size=142)),
+        ("Shiba Inu",    render_frame("shiba",    "sit",   0.1,  125, res=220, out_size=142)),
+        ("Panda",        render_frame("panda",    "sit",   0.1,  125, res=220, out_size=142)),
+        ("Capybara",     render_frame("capybara", "sit",   0.1,  125, res=220, out_size=142)),
+        ("Scroll Roll",  render_frame("black",    "roll",  0.35, 135, res=220, out_size=142)),
+        ("Shake Dizzy!", render_frame("black",    "dizzy", 0.25, 120, res=220, out_size=142)),
     ]
     for i, (label, img) in enumerate(samples):
         x0 = 24 + i * 186
         audit.alpha_composite(img, (x0, 26))
         ad.text((x0 + 32, 182), label, fill=(40, 40, 48, 255))
         audit.alpha_composite(img, (x0, 248))
-
-    out = os.path.join(OUT_DIR, "audit-newpets.png")
-    audit.save(out)
-    print("Saved preview:", out, flush=True)
+    audit.save(os.path.join(OUT_DIR, "audit-newpets.png"))
+    print("Saved ultra-smooth high-res previews!", flush=True)
 
 
 def main():

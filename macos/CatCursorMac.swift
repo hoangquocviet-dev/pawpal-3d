@@ -38,7 +38,7 @@ class PetView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext, let atlas = atlas else { return }
         ctx.interpolationQuality = .high
 
-        let cell: CGFloat = 84
+        let cell: CGFloat = 128
         // CGImage coordinates have origin at top-left
         let cropRect = CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
         if let cropped = atlas.cropping(to: cropRect) {

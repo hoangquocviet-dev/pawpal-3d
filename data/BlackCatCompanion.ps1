@@ -77,7 +77,7 @@ public class Cat3DCompanionPro : Form {
 
     private class HeartParticle { public float x, y, vx, vy, life, maxLife, scale, phase; }
 
-    private const int CELL = 84;
+    private const int CELL = 128;
     private const int HEADROOM = 44;
     private const int HOTKEY_ID = 9001;
     private const int WH_MOUSE_LL = 14;
