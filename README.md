@@ -1,54 +1,47 @@
-# 🐈‍⬛ Cute 3D Cat Cursor & Desktop Companion (Windows)
+# Cute Cat Cursor (Windows)
 
-Bộ **Mèo 3D Chạy Theo Chuột** (lấy cảm hứng từ clip mèo đen 3D trên Threads) + **Bộ Con Trỏ Chuột Mèo Cute** cho Windows 10/11 — chạy mượt 40 FPS, xuyên click 100%, không hiện cửa sổ Terminal và không cần cài thêm phần mềm.
+Một tiện ích nhỏ cho Windows 10/11 tạo con mèo 3D chạy đuổi theo con trỏ chuột trên màn hình (lấy ý tưởng từ clip mèo đen chạy theo chấm tròn trên Threads), kèm thêm bộ con trỏ chuột mèo làm sẵn.
 
-![5 Giống Mèo 3D](assets/preview-4skins.png)
+Chạy trực tiếp bằng PowerShell + WinForms có sẵn trên Windows, không cần cài thêm phần mềm hay thư viện ngoài, không bật cửa sổ terminal và xuyên click nên không cản thao tác.
 
-## ✨ Tính năng nổi bật
+![Preview 5 mẫu mèo 3D](assets/preview-4skins.png)
 
-- **5 giống mèo 3D cao cấp (xoay 360° — 12 hướng, 2.040 khung hình render 3D có mảng màu thật)**:
-  - **Mèo Đen** (đen nhung lì + mắt vàng hổ phách)
-  - **Mèo Xiêm / Siamese** (kem ngà chuyển màu mặt nạ socola, tai, chân & đuôi + mắt xanh băng)
-  - **Mèo Cam Mướp** (vằn mướp cam mật ong + yếm trắng, mõm trắng, 4 tất chân trắng + mắt mật ong)
-  - **Mèo Tam Thể Kem** (trắng sữa + mảng cam/nâu kiểu mèo Nhật, tai hồng, mũi hồng + mắt hổ phách)
-  - **Mèo Xám Anh** (xám xanh bạc + yếm trắng, 4 bàn chân trắng + mắt vàng đồng)
-- **Tương tác thông minh & tự nhiên**:
-  - **Đuổi theo chuột 360°** (góc quay lưng, chính diện, nghiêng 3/4 mượt mà, chống cà giật khi nhích chuột nhẹ).
-  - **Click gần**: vung chân trước đánh trọn từng phát vào chấm chuột (có xếp hàng đòn khi click liên tục).
-  - **Click xa / vẩy chuột nhanh**: phóng người nhảy vồ (`Pounce`).
-  - **Xoa đầu bắn tim (`♥`)**: rê chuột lắc nhẹ trên người bé mèo để thả trái tim hồng bay lên.
-  - **Hành động tự động khi để yên chuột**: ngồi chớp mắt, cuộn tròn ngủ (`Loaf`), thỉnh thoảng tự vươn vai duỗi lưng, liếm chân rửa mặt, hoặc đi dạo sang góc khác quanh chuột.
-- **Tùy chỉnh trực tiếp trên khay hệ thống (chuột phải icon đầu mèo góc phải Taskbar)**:
-  - **Chế độ Tập trung**: cho bé mèo chạy xuống góc dưới màn hình nằm ngủ và tạm trả về mũi tên mặc định.
-  - **Đổi đồ chơi con trỏ**: Chấm Đen tối giản / Chấm Laser Đỏ / Con Cá Nhỏ / Cuộn Len Hồng / Mũi tên Windows.
-  - **5 mức kích thước** (tự lưu): `48px` / `64px` / `84px` / `108px` / `140px`.
-  - **Tự khởi động cùng Windows** (1 click bật/tắt).
+## Có gì trong này
 
-## 🚀 Cách dùng nhanh trên Windows
+- 5 màu mèo 3D xoay 12 hướng (render từ mô hình 3D): Mèo Đen mắt vàng, Mèo Xiêm mắt xanh, Mèo Cam Mướp, Mèo Tam Thể và Mèo Xám Anh.
+- Mèo tự chạy theo chuột khi di chuyển, click gần sẽ vung chân đánh vào chấm chuột, click xa sẽ nhảy vồ.
+- Rê chuột xoa qua lại trên người mèo sẽ hiện trái tim nhỏ. Để yên chuột một lúc mèo sẽ ngồi chớp mắt, cuộn tròn ngủ, thỉnh thoảng tự duỗi người, rửa mặt hoặc đi quanh chuột.
+- Chuột phải vào biểu tượng đầu mèo ở góc phải thanh Taskbar để chỉnh:
+  - Chế độ tập trung: cho mèo ra góc dưới màn hình nằm ngủ và trả lại con trỏ mũi tên bình thường.
+  - Đổi giống mèo (5 màu) và đổi đồ chơi ở con trỏ (chấm đen, chấm laser đỏ, con cá, cuộn len hoặc mũi tên mặc định).
+  - Chỉnh kích thước mèo (48px, 64px, 84px, 108px, 140px), tự nhớ lựa chọn cho lần sau.
+  - Bật hoặc tắt tự khởi động cùng Windows.
 
-1. Tải repo về (bấm **Code → Download ZIP** và giải nén, hoặc `git clone`).
-2. Bấm đúp **`Bat-Meo-Chay-Theo-Chuot.vbs`** để bật bé mèo 3D + con trỏ chấm đen ngay lập tức (không hiện Terminal).
-3. Bấm đúp **`Quan-Ly-Con-Tro-Meo.vbs`** để mở Bảng Điều Khiển tiếng Việt đầy đủ (có cả bộ con trỏ tĩnh/động 15 trạng thái & hiệu ứng click dấu chân mèo).
-4. Bấm đúp **`Khoi-Phuc-Mac-Dinh.vbs`** bất cứ lúc nào để tắt bé mèo và quay về con trỏ mặc định Windows.
+## Cách dùng
 
-> **Lưu ý:** Nếu Windows Defender SmartScreen hiện cảnh báo khi chạy file tải từ mạng, bấm **More info → Run anyway**.
+1. Tải mã nguồn về (Code -> Download ZIP rồi giải nén, hoặc `git clone`).
+2. Chạy `Bat-Meo-Chay-Theo-Chuot.vbs` để bật mèo 3D kèm con trỏ chấm đen.
+3. Chạy `Quan-Ly-Con-Tro-Meo.vbs` nếu muốn mở bảng chọn nhanh các bộ con trỏ khác.
+4. Chạy `Khoi-Phuc-Mac-Dinh.vbs` để tắt mèo và đưa con trỏ về mặc định của Windows.
 
-## 📁 Cấu trúc thư mục
+Lưu ý: Khi chạy file `.vbs` tải từ mạng, Windows SmartScreen có thể hiện cảnh báo. Chọn **More info -> Run anyway** để tiếp tục.
+
+## Cấu trúc thư mục
 
 ```text
 cute-cat-cursor/
-├── Bat-Meo-Chay-Theo-Chuot.vbs   # Bật nhanh Mèo 3D + đồ chơi con trỏ (ẩn Terminal)
-├── Quan-Ly-Con-Tro-Meo.vbs       # Bảng Điều Khiển tiếng Việt
-├── Khoi-Phuc-Mac-Dinh.vbs        # Tắt bé mèo & khôi phục chuột mặc định Windows
-├── HUONG-DAN.txt                 # Hướng dẫn nhanh tiếng Việt
-├── data/                         # Script PowerShell, 4 bộ sprite 3D & các file .cur/.ani/.inf
-├── src/                          # Mã nguồn Python 3D SDF renderer & cursor generator
+├── Bat-Meo-Chay-Theo-Chuot.vbs   # Bật mèo 3D chạy theo chuột
+├── Quan-Ly-Con-Tro-Meo.vbs       # Bảng điều khiển chọn con trỏ
+├── Khoi-Phuc-Mac-Dinh.vbs        # Tắt mèo và khôi phục con trỏ mặc định
+├── HUONG-DAN.txt                 # Hướng dẫn nhanh
+├── data/                         # Script PowerShell, sprite 3D và file .cur/.ani/.inf
+├── src/                          # Script Python dùng để render sprite 3D và tạo file .cur
 └── assets/                       # Ảnh xem trước
 ```
 
-## 🛠️ Render lại sprite 3D (tuỳ chọn cho dev)
+## Tự render lại sprite 3D
 
-Yêu cầu Python 3.10+, `numpy`, `Pillow`:
+Nếu muốn tự chỉnh màu lông, dáng mèo hoặc kích thước trong thư mục `src/`, cần cài Python 3.10+ cùng `numpy` và `pillow`:
 
 ```bash
 pip install numpy pillow
