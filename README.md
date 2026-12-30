@@ -29,21 +29,26 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
 
 ## Cách dùng trên Windows
 
+![Hướng dẫn cài đặt và dùng trên Windows](assets/guide-windows.png)
+
 1. Tải mã nguồn về (Code -> Download ZIP rồi giải nén, hoặc `git clone`).
 2. Chạy `Bat-Meo-Chay-Theo-Chuot.vbs` để bật pet 3D kèm con trỏ chấm đen.
-3. Chạy `Quan-Ly-Con-Tro-Meo.vbs` để mở bảng điều khiển chọn thêm các bộ con trỏ khác.
-4. Chạy `Khoi-Phuc-Mac-Dinh.vbs` để tắt pet và khôi phục con trỏ mặc định.
+3. Để đổi 8 mẫu pet, đổi đồ chơi con trỏ, chỉnh cỡ hoặc bật tự khởi động: bấm mũi tên `^` ở góc dưới bên phải thanh Taskbar, tìm biểu tượng đầu mèo đen mắt vàng rồi bấm chuột phải.
+4. Chạy `Quan-Ly-Con-Tro-Meo.vbs` nếu muốn mở bảng điều khiển đầy đủ, hoặc `Khoi-Phuc-Mac-Dinh.vbs` để tắt pet và khôi phục con trỏ mặc định.
 
 Lưu ý: Nếu Windows SmartScreen hiện cảnh báo khi chạy file `.vbs` tải từ mạng, chọn **More info -> Run anyway**.
 
 ## Cách dùng trên macOS
+
+![Hướng dẫn cài đặt và dùng trên macOS](assets/guide-macos.png)
 
 1. Vào tab **Actions -> Build macOS App** trên repo này để tải file `PawPal3D-macOS-Universal.zip` (hoặc tự compile trực tiếp trên Mac):
    ```bash
    swiftc -O macos/CatCursorMac.swift -framework Cocoa -o PawPal3D
    ./PawPal3D
    ```
-2. Lần đầu mở trên macOS, vào **System Settings -> Privacy & Security -> Accessibility** cấp quyền cho app để nhận sự kiện click/scroll toàn hệ thống.
+2. Lần đầu mở trên macOS, vào **System Settings -> Privacy & Security -> Accessibility** bật quyền cho `PawPal 3D` để nhận sự kiện click, scroll và phím tắt trên toàn hệ thống.
+3. Bấm vào biểu tượng trên thanh Menu Bar góc trên bên phải để đổi 8 mẫu pet, chỉnh cỡ hoặc dùng phím tắt `Option + Shift + C` để cho pet ra góc ngủ.
 
 ## Tự render lại sprite 3D
 
