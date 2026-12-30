@@ -27,6 +27,14 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
   - 5 mức kích thước (48px, 64px, 84px, 108px, 140px), tự nhớ lựa chọn.
   - Tự khởi động cùng Windows.
 
+## Cách tải từ GitHub (cho người mới)
+
+![Hướng dẫn tải từ GitHub và giải nén](assets/guide-download.png)
+
+1. Kéo lên đầu trang GitHub này, bấm nút màu xanh lá **`<> Code`** rồi chọn dòng cuối cùng **`Download ZIP`**.
+2. Mở thư mục `Downloads` trên máy, **chuột phải** vào file `pawpal-3d-main.zip` chọn **`Extract All...` (Giải nén tất cả)** rồi bấm `Extract` (hoặc dùng WinRAR / 7-Zip chọn `Extract Here`). Lưu ý không chạy trực tiếp file bên trong file `.zip` khi chưa giải nén.
+3. Mở thư mục `pawpal-3d-main` vừa giải nén xong rồi làm tiếp theo hướng dẫn bên dưới cho Windows hoặc macOS.
+
 ## Cách dùng trên Windows
 
 ![Hướng dẫn cài đặt và dùng trên Windows](assets/guide-windows.png)
