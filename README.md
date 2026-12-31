@@ -28,13 +28,27 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
   - 5 mức kích thước (48px, 64px, 84px, 108px, 140px), bật/tắt Hiệu ứng tương tác (VFX), tự nhớ lựa chọn.
   - Tự khởi động cùng Windows.
 
-## Tải nhanh 1-Click (Khuyên dùng — không cần biết code)
+## Tải nhanh 1-Click — Release v2.0.0 (Khuyên dùng, không cần biết code)
 
-Vào trang **[GitHub Releases](https://github.com/hoangquocviet-dev/pawpal-3d/releases/latest)** để tải thẳng bản đóng gói sẵn:
+Trang phát hành chính thức: **[PawPal 3D v2.0.0](https://github.com/hoangquocviet-dev/pawpal-3d/releases/tag/v2.0.0)** (hoặc **[Releases mới nhất](https://github.com/hoangquocviet-dev/pawpal-3d/releases/latest)**)
 
-- **Windows 10/11:** Tải **`PawPal3D-Windows.exe`** (1 file duy nhất, bấm đúp chạy luôn — không cần giải nén hay cài đặt gì thêm; hoặc tải `PawPal3D-Windows.zip` giải nén chạy file `.vbs`).
-  - *Lưu ý:* Nếu Windows SmartScreen hiện cảnh báo khi mở lần đầu, chọn **More info -> Run anyway**.
-- **macOS 13+ (Apple Silicon & Intel):** Tải **`PawPal3D-macOS-Universal.zip`**, giải nén ra `PawPal3D.app` rồi kéo vào `Applications` (không cần đăng nhập GitHub hay vào tab Actions nữa).
+| Hệ điều hành | File tải trực tiếp | Dung lượng | Cách chạy nhanh |
+| :--- | :--- | :---: | :--- |
+| **Windows 10/11 (khuyên dùng)** | **[PawPal3D-Windows.exe](https://github.com/hoangquocviet-dev/pawpal-3d/releases/download/v2.0.0/PawPal3D-Windows.exe)** | ~30.2 MB | **1 file duy nhất** — bấm đúp chạy thẳng, **không cần giải nén** hay cài đặt thêm gì |
+| **Windows 10/11 (bản giải nén)** | **[PawPal3D-Windows.zip](https://github.com/hoangquocviet-dev/pawpal-3d/releases/download/v2.0.0/PawPal3D-Windows.zip)** | ~30.2 MB | Giải nén toàn bộ thư mục rồi bấm đúp `Bat-Meo-Chay-Theo-Chuot.vbs` |
+| **macOS 13+ (Apple Silicon & Intel)** | **[PawPal3D-macOS-Universal.zip](https://github.com/hoangquocviet-dev/pawpal-3d/releases/download/v2.0.0/PawPal3D-macOS-Universal.zip)** | ~29.8 MB | Giải nén ra `PawPal3D.app` rồi kéo vào `Applications` (tải thẳng, không cần đăng nhập Actions) |
+
+### Hướng dẫn nhanh sau khi tải bản Release
+
+- **Trên Windows (`PawPal3D-Windows.exe`):**
+  1. Bấm đúp `PawPal3D-Windows.exe` để bật pet ngay (lần đầu app tự giải nén tài nguyên vào `%LOCALAPPDATA%\PawPal3D\runtime` trong chưa tới 1 giây, không hiện cửa sổ dòng lệnh).
+  2. Nếu Windows SmartScreen hiện cảnh báo xanh, bấm **More info -> Run anyway**.
+  3. Để đổi 8 mẫu pet, đổi đồ chơi con trỏ, chỉnh kích thước hoặc bật tự khởi động cùng Windows: bấm mũi tên `^` ở góc dưới bên phải Taskbar, chuột phải vào icon mèo đen mắt vàng.
+  4. *(Tùy chọn dòng lệnh cho `PawPal3D-Windows.exe`)*: chạy `PawPal3D-Windows.exe --manager` để mở bảng quản lý con trỏ hoặc `PawPal3D-Windows.exe --restore` để khôi phục con trỏ mặc định.
+- **Trên macOS (`PawPal3D-macOS-Universal.zip`):**
+  1. Giải nén lấy `PawPal3D.app`, kéo vào thư mục `Applications` rồi mở.
+  2. Nếu macOS báo chưa xác minh nhà phát triển, vào **System Settings -> Privacy & Security** kéo xuống bấm **Open Anyway** (hoặc chạy `xattr -cr /Applications/PawPal3D.app` trong Terminal).
+  3. Lần đầu mở, cấp quyền trong **System Settings -> Privacy & Security -> Accessibility** cho `PawPal 3D` để pet nhận sự kiện chuột, cuộn trang và phím tắt `Option + Shift + C`.
 
 ---
 
