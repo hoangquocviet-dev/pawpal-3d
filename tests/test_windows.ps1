@@ -54,4 +54,16 @@ $code = $code -replace '\[System\.Windows\.Forms\.Application\]::Run\(\$form\)',
 Invoke-Expression $code
 Write-Host "[PASS] Cat3DCompanionPro C# compilation & live render smoke test"
 
+# 5. Validate PawPalLauncher.cs compiles cleanly via .NET Framework csc.exe
+$launcherCs = Join-Path $repoRoot "src\PawPalLauncher.cs"
+if (Test-Path $launcherCs) {
+    $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+    if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+    $tmpExe = Join-Path $env:TEMP "pawpal_launcher_test.exe"
+    & $csc /nologo /target:winexe /out:$tmpExe /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll $launcherCs
+    if ($LASTEXITCODE -ne 0) { throw "PawPalLauncher.cs compilation failed" }
+    Remove-Item $tmpExe -Force -ErrorAction SilentlyContinue
+    Write-Host "[PASS] PawPalLauncher.cs csc.exe compilation check"
+}
+
 Write-Host "=== ALL WINDOWS NATIVE TESTS PASSED ===" -ForegroundColor Green

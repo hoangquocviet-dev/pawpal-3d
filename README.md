@@ -28,7 +28,17 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
   - 5 mức kích thước (48px, 64px, 84px, 108px, 140px), bật/tắt Hiệu ứng tương tác (VFX), tự nhớ lựa chọn.
   - Tự khởi động cùng Windows.
 
-## Cách tải từ GitHub (cho người mới)
+## Tải nhanh 1-Click (Khuyên dùng — không cần biết code)
+
+Vào trang **[GitHub Releases](https://github.com/hoangquocviet-dev/pawpal-3d/releases/latest)** để tải thẳng bản đóng gói sẵn:
+
+- **Windows 10/11:** Tải **`PawPal3D-Windows.exe`** (1 file duy nhất, bấm đúp chạy luôn — không cần giải nén hay cài đặt gì thêm; hoặc tải `PawPal3D-Windows.zip` giải nén chạy file `.vbs`).
+  - *Lưu ý:* Nếu Windows SmartScreen hiện cảnh báo khi mở lần đầu, chọn **More info -> Run anyway**.
+- **macOS 13+ (Apple Silicon & Intel):** Tải **`PawPal3D-macOS-Universal.zip`**, giải nén ra `PawPal3D.app` rồi kéo vào `Applications` (không cần đăng nhập GitHub hay vào tab Actions nữa).
+
+---
+
+## Cách tải từ mã nguồn GitHub (nếu muốn tự chạy file `.vbs`)
 
 ![Hướng dẫn tải từ GitHub và giải nén](assets/guide-download.png)
 
@@ -40,18 +50,17 @@ PawPal 3D là một dự án mã nguồn mở nhỏ cho Windows 10/11 và macOS 
 
 ![Hướng dẫn cài đặt và dùng trên Windows](assets/guide-windows.png)
 
-1. Tải mã nguồn về (Code -> Download ZIP rồi giải nén, hoặc `git clone`).
-2. Chạy `Bat-Meo-Chay-Theo-Chuot.vbs` để bật pet 3D kèm con trỏ chấm đen.
-3. Để đổi 8 mẫu pet, đổi đồ chơi con trỏ, chỉnh cỡ hoặc bật tự khởi động: bấm mũi tên `^` ở góc dưới bên phải thanh Taskbar, tìm biểu tượng đầu mèo đen mắt vàng rồi bấm chuột phải.
-4. Chạy `Quan-Ly-Con-Tro-Meo.vbs` nếu muốn mở bảng điều khiển đầy đủ, hoặc `Khoi-Phuc-Mac-Dinh.vbs` để tắt pet và khôi phục con trỏ mặc định.
+1. Nhanh nhất: Tải **`PawPal3D-Windows.exe`** ở mục **[Releases](https://github.com/hoangquocviet-dev/pawpal-3d/releases/latest)** rồi bấm đúp để chạy ngay (hoặc giải nén `pawpal-3d-main.zip` rồi chạy `Bat-Meo-Chay-Theo-Chuot.vbs`).
+2. Để đổi 8 mẫu pet, đổi đồ chơi con trỏ, chỉnh cỡ hoặc bật tự khởi động: bấm mũi tên `^` ở góc dưới bên phải thanh Taskbar, tìm biểu tượng đầu mèo đen mắt vàng rồi bấm chuột phải.
+3. Nếu chạy từ bản `.zip`: chạy `Quan-Ly-Con-Tro-Meo.vbs` để mở bảng điều khiển đầy đủ, hoặc `Khoi-Phuc-Mac-Dinh.vbs` để tắt pet và khôi phục con trỏ mặc định.
 
-Lưu ý: Nếu Windows SmartScreen hiện cảnh báo khi chạy file `.vbs` tải từ mạng, chọn **More info -> Run anyway**.
+Lưu ý: Nếu Windows SmartScreen hiện cảnh báo khi mở `.exe` hoặc `.vbs` tải từ mạng, chọn **More info -> Run anyway**.
 
 ## Cách dùng trên macOS
 
 ![Hướng dẫn cài đặt và dùng trên macOS](assets/guide-macos.png)
 
-1. Vào tab **Actions -> Build macOS App** trên repo này để tải file `PawPal3D-macOS-Universal.zip` (hoặc tự compile trực tiếp trên Mac):
+1. Tải sẵn **`PawPal3D-macOS-Universal.zip`** ngay tại trang **[Releases](https://github.com/hoangquocviet-dev/pawpal-3d/releases/latest)** (hoặc tự compile trực tiếp trên Mac):
    ```bash
    swiftc -O macos/CatCursorMac.swift -framework Cocoa -o PawPal3D
    ./PawPal3D

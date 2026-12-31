@@ -1,7 +1,10 @@
 __pycache__/
 *.pyc
 *.zip
+*.exe
 *.log
 *.pid
+dist/
+build/
 .DS_Store
 Thumbs.db

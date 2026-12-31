@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.0.0)'
+        required: true
+        default: 'v2.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Windows tests
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests/test_windows.ps1
+
+      - name: Build Windows Release assets
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.inputs.tag || github.ref_name }}"
+          $ver = $tag.TrimStart('v')
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows-release.ps1 -Version $ver -OutDir dist
+
+      - name: Smoke test PawPal3D-Windows.exe extraction
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "dist\PawPal3D-Windows.exe" -ArgumentList "--extract-only" -Wait
+          if (!(Test-Path "$env:LOCALAPPDATA\PawPal3D\runtime\data\BlackCatCompanion.ps1")) { throw "Extracted runtime missing" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            dist/PawPal3D-Windows.exe
+            dist/PawPal3D-Windows.zip
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile Universal macOS App Bundle
+        run: |
+          mkdir -p PawPal3D.app/Contents/MacOS
+          mkdir -p PawPal3D.app/Contents/Resources
+
+          swiftc -O -target arm64-apple-macos13.0 macos/CatCursorMac.swift -framework Cocoa -o PawPal3D-arm64
+          swiftc -O -target x86_64-apple-macos13.0 macos/CatCursorMac.swift -framework Cocoa -o PawPal3D-x86_64
+          lipo -create PawPal3D-arm64 PawPal3D-x86_64 -output PawPal3D.app/Contents/MacOS/PawPal3D
+          chmod +x PawPal3D.app/Contents/MacOS/PawPal3D
+
+          cp data/cat3d-*.png PawPal3D.app/Contents/Resources/
+
+          cat << 'EOF' > PawPal3D.app/Contents/Info.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>PawPal3D</string>
+            <key>CFBundleIdentifier</key><string>dev.hoangquocviet.pawpal3d</string>
+            <key>CFBundleName</key><string>PawPal 3D</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>2.0.0</string>
+            <key>LSUIElement</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - PawPal3D.app
+          ditto -c -k --sequesterRsrc --keepParent PawPal3D.app PawPal3D-macOS-Universal.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: PawPal3D-macOS-Universal.zip
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          gh release create "$TAG" \
+            artifacts/windows-release/PawPal3D-Windows.exe \
+            artifacts/windows-release/PawPal3D-Windows.zip \
+            artifacts/macos-release/PawPal3D-macOS-Universal.zip \
+            --title "PawPal 3D $TAG (Windows & macOS)" \
+            --notes "Bản cài 1-click cho Windows (1 file PawPal3D-Windows.exe chạy thẳng hoặc PawPal3D-Windows.zip) và macOS Universal (Apple Silicon & Intel)." \
+            || gh release upload "$TAG" \
+            artifacts/windows-release/PawPal3D-Windows.exe \
+            artifacts/windows-release/PawPal3D-Windows.zip \
+            artifacts/macos-release/PawPal3D-macOS-Universal.zip \
+            --clobber
