@@ -96,13 +96,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          REPO="${{ github.repository }}"
           gh release create "$TAG" \
+            --repo "$REPO" \
             artifacts/windows-release/PawPal3D-Windows.exe \
             artifacts/windows-release/PawPal3D-Windows.zip \
             artifacts/macos-release/PawPal3D-macOS-Universal.zip \
             --title "PawPal 3D $TAG (Windows & macOS)" \
             --notes "Bản cài 1-click cho Windows (1 file PawPal3D-Windows.exe chạy thẳng hoặc PawPal3D-Windows.zip) và macOS Universal (Apple Silicon & Intel)." \
             || gh release upload "$TAG" \
+            --repo "$REPO" \
             artifacts/windows-release/PawPal3D-Windows.exe \
             artifacts/windows-release/PawPal3D-Windows.zip \
             artifacts/macos-release/PawPal3D-macOS-Universal.zip \
